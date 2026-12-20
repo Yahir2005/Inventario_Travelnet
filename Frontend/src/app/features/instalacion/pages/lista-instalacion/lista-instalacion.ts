@@ -5,6 +5,10 @@ import { InstalacionDetallada } from '../../models/instalacion-list-view.model';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { environment } from '../../../../../environments/environment';
+import {
+  MapaOfflineComponent,
+  extraerCoordenadas,
+} from '../../../../shared/components/mapa-offline/mapa-offline';
 
 /**
  * COMPONENTE: LISTA DE INSTALACIONES (ListaInstalacion)
@@ -16,7 +20,7 @@ import { environment } from '../../../../../environments/environment';
 @Component({
   selector: 'app-lista-instalacion',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, MapaOfflineComponent],
   templateUrl: './lista-instalacion.html',
   styleUrl: './lista-instalacion.scss',
 })
@@ -33,6 +37,7 @@ export class ListaInstalacion implements OnInit {
   cargandoUbicacion: boolean = false;
   ubicacionObtenida: boolean = false;
   esAdmin = false;
+  instalacionMapa = signal<InstalacionDetallada | null>(null);
 
   /**
    * Al abrir la pantalla verifica si el usuario es Administrador y descarga la lista de instalaciones.
@@ -172,5 +177,33 @@ export class ListaInstalacion implements OnInit {
 
   registrarPago(instalacion: InstalacionDetallada) {
     this.router.navigate(['/pago/insertar']);
+  }
+
+  abrirMapa(instalacion: InstalacionDetallada): void {
+    const coords = extraerCoordenadas(
+      instalacion.Latitud,
+      instalacion.Longitud,
+      instalacion.Ubicacion_Maps || instalacion.Url_Maps
+    );
+    this.instalacionMapa.set({
+      ...instalacion,
+      Latitud: coords ? coords.lat : instalacion.Latitud,
+      Longitud: coords ? coords.lng : instalacion.Longitud,
+    });
+  }
+
+  cerrarMapa(): void {
+    this.instalacionMapa.set(null);
+  }
+
+  extraerCoordenada(inst: InstalacionDetallada | null, eje: 'lat' | 'lng'): number | null {
+    if (!inst) return null;
+    const coords = extraerCoordenadas(
+      inst.Latitud,
+      inst.Longitud,
+      inst.Ubicacion_Maps || inst.Url_Maps
+    );
+    if (!coords) return null;
+    return eje === 'lat' ? coords.lat : coords.lng;
   }
 }

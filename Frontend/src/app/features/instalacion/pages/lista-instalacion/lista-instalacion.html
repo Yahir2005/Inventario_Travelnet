@@ -39,6 +39,9 @@
                             } @else {
                                 <span class="text-muted">Sin enlace</span>
                             }
+                            <button type="button" class="btn btn-sm btn-outline-success ms-1" (click)="abrirMapa(instalacion)">
+                                Mapa
+                            </button>
                         </td>
                         <td>{{ instalacion.Tipo || '—' }}</td>
                         <td>{{ instalacion.Localidad_Nombre || '—' }}</td>
@@ -87,4 +90,36 @@
             </tbody>
         </table>
     </div>
+
+    @if (instalacionMapa(); as instMapa) {
+        <div class="modal d-block" tabindex="-1" style="background: rgba(0, 0, 0, 0.55);">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">
+                            Mapa Offline — {{ instMapa.Nombre_Cliente || ('Instalación #' + instMapa.InstalacionId) }}
+                        </h5>
+                        <button type="button" class="btn-close" aria-label="Cerrar" (click)="cerrarMapa()"></button>
+                    </div>
+                    <div class="modal-body">
+                        <app-mapa-offline
+                            [latitud]="extraerCoordenada(instMapa, 'lat')"
+                            [longitud]="extraerCoordenada(instMapa, 'lng')"
+                            [urlMaps]="instMapa.Ubicacion_Maps || instMapa.Url_Maps"
+                            [titulo]="instMapa.Nombre_Cliente || ('Instalación #' + instMapa.InstalacionId)"
+                            [mostrarUbicacionTecnico]="true"
+                            altura="380px"
+                        />
+                        @if (instMapa.Ubicacion_Maps) {
+                            <div class="mt-2 text-end">
+                                <a [href]="instMapa.Ubicacion_Maps" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary">
+                                    Abrir en Google Maps
+                                </a>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
 </div>

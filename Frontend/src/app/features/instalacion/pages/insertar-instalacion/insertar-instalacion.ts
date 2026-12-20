@@ -6,6 +6,7 @@ import { CommonModule } from '@angular/common';
 import { ClienteService } from '../../../cliente/services/cliente';
 import { InstalacionService } from '../../services/instalacion';
 import { SyncService } from '../../../pago/services/sync.service';
+import { MapaOfflineComponent } from '../../../../shared/components/mapa-offline/mapa-offline';
 
 
 /**
@@ -20,7 +21,7 @@ import { SyncService } from '../../../pago/services/sync.service';
 @Component({
   selector: 'app-insertar-instalacion',
   standalone: true,
-  imports: [FormsModule,RouterModule,CommonModule],
+  imports: [FormsModule, RouterModule, CommonModule, MapaOfflineComponent],
   templateUrl: './insertar-instalacion.html',
   styleUrl: './insertar-instalacion.scss',
 })
@@ -73,6 +74,7 @@ export class InsertarInstalacionComponent implements OnInit{
 
   ubicacionObtenida: boolean = false;
   cargandoUbicacion: boolean = false;
+  mostrarMapaPreview: boolean = false;
 
   ngOnInit(): void {
     this.obtenerUsuarioActual();

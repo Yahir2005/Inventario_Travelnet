@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { InstalacionService } from '../../services/instalacion';
 import { filter, forkJoin, map, switchMap, tap } from 'rxjs';
+import { MapaOfflineComponent } from '../../../../shared/components/mapa-offline/mapa-offline';
 
 /**
  * COMPONENTE: ACTUALIZAR INSTALACIÓN (ActualizarInstalacion)
@@ -17,7 +18,7 @@ import { filter, forkJoin, map, switchMap, tap } from 'rxjs';
 @Component({
   selector: 'app-actualizar-instalacion',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, MapaOfflineComponent],
   templateUrl: './actualizar-instalacion.html',
   styleUrl: './actualizar-instalacion.scss',
 })
@@ -30,6 +31,7 @@ export class ActualizarInstalacion implements OnInit {
   instalacionId: number | null = null;
   cargando = true;
   cargandoUbicacion = false;
+  mostrarMapaPreview = false;
 
   olts: any[] = [];
   torres: any[] = [];
