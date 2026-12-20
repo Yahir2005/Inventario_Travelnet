@@ -31,8 +31,12 @@ export class ListarTorre implements OnInit {
   ngOnInit(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = usuario.Ocupacion === 'Administrador';
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      } catch {
+        this.esAdmin = false;
+      }
     }
     this.cargarTorres();
   }

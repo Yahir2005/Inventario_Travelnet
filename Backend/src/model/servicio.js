@@ -95,12 +95,24 @@ const Servicio = {
         }
 
         const placeholders = campos.map(() => '?').join(', ');
-        const result = await db.query(
-            `INSERT INTO Servicio (${campos.join(', ')}) VALUES (${placeholders})`,
-            params
-        );
-
-        return await Servicio.findByPk(db, Number(result.insertId));
+        try {
+            const result = await db.query(
+                `INSERT INTO Servicio (${campos.join(', ')}) VALUES (${placeholders})`,
+                params
+            );
+            return await Servicio.findByPk(db, Number(result.insertId));
+        } catch (error) {
+            if (Uuid_local && (error.errno === 1062 || error.code === 'ER_DUP_ENTRY')) {
+                const dup = await db.query(
+                    'SELECT ServicioId FROM Servicio WHERE Uuid_local = ? LIMIT 1',
+                    [Uuid_local]
+                );
+                if (dup.length > 0) {
+                    return await Servicio.findByPk(db, dup[0].ServicioId);
+                }
+            }
+            throw error;
+        }
     },
 
     /**
@@ -110,14 +122,6 @@ const Servicio = {
         const sets = [];
         const params = [];
 
-        if (data.UsuarioId !== undefined) {
-            sets.push('UsuarioId = ?');
-            params.push(data.UsuarioId);
-        }
-        if (data.ReporteId !== undefined) {
-            sets.push('ReporteId = ?');
-            params.push(data.ReporteId);
-        }
         if (data.Observaciones !== undefined) {
             sets.push('Observaciones = ?');
             params.push(data.Observaciones);
@@ -133,10 +137,6 @@ const Servicio = {
         if (data.Fecha_Finalizado !== undefined) {
             sets.push('Fecha_Finalizado = ?');
             params.push(data.Fecha_Finalizado);
-        }
-        if (data.Uuid_local !== undefined) {
-            sets.push('Uuid_local = ?');
-            params.push(data.Uuid_local);
         }
         if (data.Sincronizado !== undefined) {
             sets.push('Sincronizado = ?');

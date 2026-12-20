@@ -1,6 +1,8 @@
-var express = require('express');
-var router = express.Router();
-var localidadController = require('../src/controller/localidadController');
+const express = require('express');
+const router = express.Router();
+const localidadController = require('../src/controller/localidadController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
@@ -9,9 +11,9 @@ var localidadController = require('../src/controller/localidadController');
  * Endpoints para listar, consultar, crear y editar el catálogo de localidades
  * o comunidades donde TravelNet brinda cobertura.
  */
-router.get('/', localidadController.getAll);
-router.get('/:id', localidadController.getById);
-router.post('/', localidadController.create);
-router.put('/:id', localidadController.update);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), localidadController.getAll);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), localidadController.getById);
+router.post('/', requireRole('Administrador'), localidadController.create);
+router.put('/:id', requireRole('Administrador'), validateIdParam('id'), localidadController.update);
 
 module.exports = router;

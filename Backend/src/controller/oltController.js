@@ -1,5 +1,17 @@
 const OLT = require('../model/OLT');
 
+const validateCoords = (Latitud, Longitud) => {
+    if (Latitud !== undefined && Latitud !== null && Latitud !== '') {
+        const lat = Number(Latitud);
+        if (!Number.isFinite(lat) || lat < -90 || lat > 90) return 'Latitud debe estar entre -90 y 90.';
+    }
+    if (Longitud !== undefined && Longitud !== null && Longitud !== '') {
+        const lng = Number(Longitud);
+        if (!Number.isFinite(lng) || lng < -180 || lng > 180) return 'Longitud debe estar entre -180 y 180.';
+    }
+    return null;
+};
+
 /**
  * ============================================================================
  * CONTROLADOR DE EQUIPOS OLT (oltController.js)
@@ -9,47 +21,75 @@ const OLT = require('../model/OLT');
  */
 
 /** Obtiene todas las OLTs registradas */
-const getAll = async (req,res) => {
+const getAll = async (req, res, next) => {
     try {
         const olt = await OLT.findAll(req.db);
         res.json(olt);
     } catch (error) {
-        res.status(500).json({error: error.message});
+        next(error);
     }
 };
 
 /** Obtiene una OLT específica por su ID */
-const getById = async (req,res) => {
+const getById = async (req, res, next) => {
     try {
-        const olt = await OLT.findByPk(req.db,req.params.id);
-        if(!olt) return res.status(404).json({ error: 'OLT no encontrada'})
+        const olt = await OLT.findByPk(req.db, req.params.id);
+        if (!olt) return res.status(404).json({ error: 'OLT no encontrada' });
         res.json(olt);
     } catch (error) {
-        res.status(500).json({error: error.message});
+        next(error);
     }
 };
 
-/** Crea una nueva OLT */
-const create = async (req,res) => {
+/** Crea una nueva OLT con lista blanca y validación de coordenadas */
+const create = async (req, res, next) => {
     try {
-        const olt = await OLT.create(req.db,req.body);
+        const { Nombre, Ubicacion, Latitud, Longitud, Active } = req.body || {};
+
+        if (typeof Nombre !== 'string' || !Nombre.trim() || Nombre.trim().length > 50) {
+            return res.status(400).json({ error: 'Nombre es obligatorio y no debe exceder 50 caracteres.' });
+        }
+        const coordErr = validateCoords(Latitud, Longitud);
+        if (coordErr) return res.status(400).json({ error: coordErr });
+
+        const olt = await OLT.create(req.db, {
+            Nombre: Nombre.trim(),
+            Ubicacion,
+            Latitud,
+            Longitud,
+            Active
+        });
         res.status(201).json(olt);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
 /** Actualiza el nombre o ubicación de una OLT existente */
-const update = async (req,res) => {
+const update = async (req, res, next) => {
     try {
-        const exist = await OLT.findByPk(req.db,req.params.id);
-        if(!exist) return res.status(404).json({ error: 'OLT no encontrada'});
+        const exist = await OLT.findByPk(req.db, req.params.id);
+        if (!exist) return res.status(404).json({ error: 'OLT no encontrada' });
 
-        const oltUpdated = await OLT.update(req.db,req.params.id,req.body);
+        const { Nombre, Ubicacion, Latitud, Longitud, Active } = req.body || {};
+
+        if (Nombre !== undefined && (typeof Nombre !== 'string' || !Nombre.trim() || Nombre.trim().length > 50)) {
+            return res.status(400).json({ error: 'Nombre no puede estar vacío ni exceder 50 caracteres.' });
+        }
+        const coordErr = validateCoords(Latitud, Longitud);
+        if (coordErr) return res.status(400).json({ error: coordErr });
+
+        const oltUpdated = await OLT.update(req.db, req.params.id, {
+            Nombre: Nombre !== undefined ? Nombre.trim() : undefined,
+            Ubicacion,
+            Latitud,
+            Longitud,
+            Active
+        });
         res.json(oltUpdated);
     } catch (error) {
-        res.status(500).json({error: error.message});
+        next(error);
     }
-}
+};
 
-module.exports = {getAll,getById,create,update};
+module.exports = { getAll, getById, create, update };

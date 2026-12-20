@@ -72,32 +72,42 @@ const Plan = {
     },
 
     /**
-     * Crea un nuevo plan en la tabla `Plan` y, si se incluye un arreglo `Tarifas`,
-     * inserta también cada modalidad/precio en `Plan_Tarifa`.
+     * Crea un nuevo plan en la tabla `Plan` y sus `Tarifas` dentro de una Transacción SQL.
      */
     create: async (db, data) => {
         const { Nombre, Velocidad_Mbps, Active, Tarifas } = data;
-        const result = await db.query(
-            'INSERT INTO Plan (Nombre, Velocidad_Mbps, Active) VALUES (?, ?, ?)',
-            [Nombre, Number(Velocidad_Mbps), Active !== undefined ? (Active ? 1 : 0) : 1]
-        );
-        const planId = Number(result.insertId);
+        const conn = await db.getConnection();
+        try {
+            await conn.beginTransaction();
 
-        if (Array.isArray(Tarifas)) {
-            for (const t of Tarifas) {
-                if (t && (t.Nombre_Modalidad || t.Modalidad) && t.Precio !== undefined) {
-                    const nomModalidad = t.Nombre_Modalidad || t.Modalidad || 'Mensual';
-                    const duracion = Number(t.Duracion_Meses) || MODALIDAD_MESES[nomModalidad] || 1;
-                    const active = t.Active !== undefined ? (t.Active ? 1 : 0) : 1;
-                    await db.query(
-                        'INSERT INTO Plan_Tarifa (PlanId, Nombre_Modalidad, Duracion_Meses, Precio, Active) VALUES (?, ?, ?, ?, ?)',
-                        [planId, nomModalidad, duracion, t.Precio, active]
-                    );
+            const result = await conn.query(
+                'INSERT INTO Plan (Nombre, Velocidad_Mbps, Active) VALUES (?, ?, ?)',
+                [Nombre, Number(Velocidad_Mbps), Active !== undefined ? (Active ? 1 : 0) : 1]
+            );
+            const planId = Number(result.insertId);
+
+            if (Array.isArray(Tarifas)) {
+                for (const t of Tarifas) {
+                    if (t && (t.Nombre_Modalidad || t.Modalidad) && t.Precio !== undefined) {
+                        const nomModalidad = t.Nombre_Modalidad || t.Modalidad || 'Mensual';
+                        const duracion = Number(t.Duracion_Meses) || MODALIDAD_MESES[nomModalidad] || 1;
+                        const active = t.Active !== undefined ? (t.Active ? 1 : 0) : 1;
+                        await conn.query(
+                            'INSERT INTO Plan_Tarifa (PlanId, Nombre_Modalidad, Duracion_Meses, Precio, Active) VALUES (?, ?, ?, ?, ?)',
+                            [planId, nomModalidad, duracion, Number(t.Precio), active]
+                        );
+                    }
                 }
             }
-        }
 
-        return await Plan.findByPk(db, planId);
+            await conn.commit();
+            return await Plan.findByPk(db, planId);
+        } catch (error) {
+            await conn.rollback();
+            throw error;
+        } finally {
+            conn.release();
+        }
     },
 
     /**
@@ -130,9 +140,21 @@ const Plan = {
     },
 
     /**
-     * Desactiva lógicamente un plan (`Active = FALSE`).
+     * Desactiva lógicamente un plan (`Active = FALSE`) solo si no tiene instalaciones activas asociadas.
      */
     remove: async (db, id) => {
+        const rows = await db.query(
+            `SELECT COUNT(*) AS activas
+             FROM Instalacion i
+             INNER JOIN Plan_Tarifa pt ON i.TarifaId = pt.TarifaId
+             WHERE pt.PlanId = ? AND i.Active = TRUE`,
+            [id]
+        );
+        if (Number(rows[0]?.activas || 0) > 0) {
+            const err = new Error('No se puede desactivar el plan porque tiene instalaciones activas asociadas.');
+            err.status = 409;
+            throw err;
+        }
         const result = await db.query('UPDATE Plan SET Active = FALSE WHERE PlanId = ?', [id]);
         return result.affectedRows > 0;
     },
@@ -241,9 +263,18 @@ const Plan = {
     },
 
     /**
-     * Elimina o desactiva una tarifa por su ID (`TarifaId`).
+     * Desactiva una tarifa por su ID (`TarifaId`) solo si no tiene instalaciones activas asociadas.
      */
     removeTarifa: async (db, tarifaId) => {
+        const rows = await db.query(
+            'SELECT COUNT(*) AS activas FROM Instalacion WHERE TarifaId = ? AND Active = TRUE',
+            [tarifaId]
+        );
+        if (Number(rows[0]?.activas || 0) > 0) {
+            const err = new Error('No se puede desactivar la tarifa porque tiene instalaciones activas asociadas.');
+            err.status = 409;
+            throw err;
+        }
         const result = await db.query('UPDATE Plan_Tarifa SET Active = FALSE WHERE TarifaId = ?', [tarifaId]);
         return result.affectedRows > 0;
     }

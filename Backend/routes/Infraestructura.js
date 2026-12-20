@@ -1,6 +1,8 @@
-var express = require('express');
-var router = express.Router();
-var infraestructuraController = require('../src/controller/infraestructuraController');
+const express = require('express');
+const router = express.Router();
+const infraestructuraController = require('../src/controller/infraestructuraController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
@@ -9,10 +11,11 @@ var infraestructuraController = require('../src/controller/infraestructuraContro
  * Endpoints CRUD para la tabla `Infraestructura`, que vincula el tipo de enlace
  * (`Fibra` o `Antena`) con la OLT o la Torre correspondiente.
  */
-router.get('/', infraestructuraController.getAll);
-router.get('/:id', infraestructuraController.getById);
-router.post('/', infraestructuraController.create);
-router.put('/:id', infraestructuraController.update);
-router.delete('/:id', infraestructuraController.remove);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), infraestructuraController.getAll);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), infraestructuraController.getById);
+router.post('/', requireRole('Administrador'), infraestructuraController.create);
+router.put('/:id', requireRole('Administrador'), validateIdParam('id'), infraestructuraController.update);
+router.delete('/:id', requireRole('Administrador'), validateIdParam('id'), infraestructuraController.remove);
 
 module.exports = router;
+

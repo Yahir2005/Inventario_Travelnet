@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, from } from 'rxjs';
-import { tap, catchError } from 'rxjs/operators';
+import { switchMap, catchError } from 'rxjs/operators';
 import { Instalacion } from '../models/instalacion.model';
 import { InstalacionDetallada } from '../models/instalacion-list-view.model';
 import { Olt } from '../models/olt.model';
@@ -31,6 +31,18 @@ export class InstalacionService {
   private apiCliente = `${environment.apiUrl}/cliente`;
   private apiLocalidad = `${environment.apiUrl}/localidad`;
 
+  private async reemplazarCache<T>(tabla: any, datos: T[], nombre: string): Promise<T[]> {
+    try {
+      await this.db.transaction('rw', tabla, async () => {
+        await tabla.clear();
+        await tabla.bulkAdd(datos);
+      });
+    } catch (cacheErr) {
+      console.warn(`No se pudo actualizar ${nombre}:`, cacheErr);
+    }
+    return datos;
+  }
+
   getInstalaciones(): Observable<Instalacion[]> {
     return this.http.get<Instalacion[]>(this.apiUrl).pipe(
       catchError(() => {
@@ -42,10 +54,7 @@ export class InstalacionService {
 
   getInstalacionesDetalladas(): Observable<InstalacionDetallada[]> {
     return this.http.get<InstalacionDetallada[]>(`${this.apiUrl}/lista-detallada`).pipe(
-      tap(async (instalaciones) => {
-        await this.db.cacheInstalaciones.clear();
-        await this.db.cacheInstalaciones.bulkAdd(instalaciones);
-      }),
+      switchMap((instalaciones) => this.reemplazarCache(this.db.cacheInstalaciones, instalaciones, 'cacheInstalaciones')),
       catchError(() => {
         console.warn('Sin red. Recuperando instalaciones desde IndexedDB.');
         return from(this.db.cacheInstalaciones.toArray() as Promise<InstalacionDetallada[]>);
@@ -73,12 +82,9 @@ export class InstalacionService {
     return this.http.post(this.apiUrl,datosInstalacion);
   }
 
-  getClientes():Observable <Cliente[]>{
+  getClientes(): Observable<Cliente[]> {
     return this.http.get<Cliente[]>(this.apiCliente).pipe(
-      tap(async (clientes) => {
-        await this.db.cacheClientesBasico.clear();
-        await this.db.cacheClientesBasico.bulkAdd(clientes);
-      }),
+      switchMap((clientes) => this.reemplazarCache(this.db.cacheClientesBasico, clientes, 'cacheClientesBasico')),
       catchError(() => {
         return from(
           this.db.cacheClientesBasico.toArray().then(async (basicos) => {
@@ -90,12 +96,9 @@ export class InstalacionService {
     );
   }
 
-  getOlts(): Observable <Olt[]>{
+  getOlts(): Observable<Olt[]> {
     return this.http.get<Olt[]>(this.apiOlt).pipe(
-      tap(async (olts) => {
-        await this.db.cacheOlts.clear();
-        await this.db.cacheOlts.bulkAdd(olts);
-      }),
+      switchMap((olts) => this.reemplazarCache(this.db.cacheOlts, olts, 'cacheOlts')),
       catchError(() => {
         console.warn('Sin red. Recuperando OLTs desde IndexedDB.');
         return from(this.db.cacheOlts.toArray() as Promise<Olt[]>);
@@ -103,12 +106,9 @@ export class InstalacionService {
     );
   }
 
-  getTorre(): Observable <Torre[]>{
+  getTorre(): Observable<Torre[]> {
     return this.http.get<Torre[]>(this.apiTorre).pipe(
-      tap(async (torres) => {
-        await this.db.cacheTorres.clear();
-        await this.db.cacheTorres.bulkAdd(torres);
-      }),
+      switchMap((torres) => this.reemplazarCache(this.db.cacheTorres, torres, 'cacheTorres')),
       catchError(() => {
         console.warn('Sin red. Recuperando Torres desde IndexedDB.');
         return from(this.db.cacheTorres.toArray() as Promise<Torre[]>);
@@ -116,12 +116,9 @@ export class InstalacionService {
     );
   }
 
-  getLocalidades(): Observable<any[]>{
+  getLocalidades(): Observable<any[]> {
     return this.http.get<any[]>(this.apiLocalidad).pipe(
-      tap(async (localidades) => {
-        await this.db.cacheLocalidades.clear();
-        await this.db.cacheLocalidades.bulkAdd(localidades);
-      }),
+      switchMap((localidades) => this.reemplazarCache(this.db.cacheLocalidades, localidades, 'cacheLocalidades')),
       catchError(() => {
         console.warn('Sin red. Recuperando Localidades desde IndexedDB.');
         return from(this.db.cacheLocalidades.toArray());
@@ -136,10 +133,7 @@ export class InstalacionService {
 
   getPlanes(): Observable<any[]> {
     return this.http.get<any[]>(this.apiPlan).pipe(
-      tap(async (planes) => {
-        await this.db.cachePlanes.clear();
-        await this.db.cachePlanes.bulkAdd(planes);
-      }),
+      switchMap((planes) => this.reemplazarCache(this.db.cachePlanes, planes, 'cachePlanes')),
       catchError(() => {
         return from(this.db.cachePlanes.toArray());
       })
@@ -148,10 +142,7 @@ export class InstalacionService {
 
   getTarifas(): Observable<any[]> {
     return this.http.get<any[]>(`${this.apiPlan}/tarifas`).pipe(
-      tap(async (tarifas) => {
-        await this.db.cacheTarifas.clear();
-        await this.db.cacheTarifas.bulkAdd(tarifas);
-      }),
+      switchMap((tarifas) => this.reemplazarCache(this.db.cacheTarifas, tarifas, 'cacheTarifas')),
       catchError(() => {
         return from(this.db.cacheTarifas.toArray());
       })

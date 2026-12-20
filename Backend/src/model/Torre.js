@@ -80,9 +80,18 @@ const Torre = {
     },
 
     /**
-     * Desactiva o elimina una Torre de la tabla `Infraestructura`.
+     * Desactiva una Torre de la tabla `Infraestructura` solo si no tiene instalaciones activas asociadas.
      */
     remove: async (db, id) => {
+        const rows = await db.query(
+            'SELECT COUNT(*) AS activas FROM Instalacion WHERE InfraestructuraId = ? AND Active = TRUE',
+            [id]
+        );
+        if (Number(rows[0]?.activas || 0) > 0) {
+            const err = new Error('No se puede desactivar la Torre porque tiene instalaciones activas asociadas.');
+            err.status = 409;
+            throw err;
+        }
         const result = await db.query(
             `UPDATE Infraestructura SET Active = FALSE WHERE InfraestructuraId = ? AND Tipo = 'Torre'`,
             [id]

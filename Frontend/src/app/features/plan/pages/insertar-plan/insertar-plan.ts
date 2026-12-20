@@ -58,6 +58,11 @@ export class InsertarPlan {
       return;
     }
 
+    if (this.plan.Tarifas.some(t => !Number.isFinite(Number(t.Precio)) || Number(t.Precio) <= 0)) {
+      alert('Todas las tarifas deben tener un precio mayor a 0.');
+      return;
+    }
+
     this.guardando.set(true);
     this.planService.crearPlan({
       Nombre: this.plan.Nombre.trim(),

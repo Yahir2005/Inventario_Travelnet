@@ -95,10 +95,15 @@ export class ActualizarPlan implements OnInit {
   /** Crea inmediatamente una nueva tarifa asociada a este plan en la base de datos */
   agregarTarifa(): void {
     if (!this.planId) return;
+    const precio = Number(this.nuevaTarifa.Precio);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      alert('El precio de la tarifa debe ser mayor a 0.');
+      return;
+    }
     this.planService.crearTarifa({
       PlanId: this.planId,
       Modalidad: this.nuevaTarifa.Modalidad,
-      Precio: Number(this.nuevaTarifa.Precio)
+      Precio: precio
     }).subscribe({
       next: (creada) => {
         this.tarifas.set([...this.tarifas(), creada]);
@@ -114,9 +119,14 @@ export class ActualizarPlan implements OnInit {
   /** Guarda los cambios de modalidad o precio de una tarifa individual */
   actualizarTarifaExistente(t: PlanTarifa): void {
     if (!t.TarifaId) return;
+    const precio = Number(t.Precio);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      alert('El precio de la tarifa debe ser mayor a 0.');
+      return;
+    }
     this.planService.actualizarTarifa(t.TarifaId, {
       Modalidad: t.Modalidad,
-      Precio: Number(t.Precio)
+      Precio: precio
     }).subscribe({
       next: () => alert('Tarifa actualizada.'),
       error: (err) => {

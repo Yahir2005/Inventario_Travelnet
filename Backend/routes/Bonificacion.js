@@ -1,15 +1,18 @@
-var express = require('express');
-var router = express.Router();
-var bonificacionController = require('../src/controller/bonificacionController');
+const express = require('express');
+const router = express.Router();
+const bonificacionController = require('../src/controller/bonificacionController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
- * RUTAS DE BONIFICACIONES (/api/bonificacion)
+ * RUTAS DE BONIFICACIONES (/api/bonificacion y /api/bonificaciones)
  * ============================================================================
  */
-router.get('/', bonificacionController.getAll);
-router.get('/cliente/:clienteId', bonificacionController.getByCliente);
-router.get('/:id', bonificacionController.getById);
-router.post('/', bonificacionController.create);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), bonificacionController.getAll);
+router.get('/cliente/:clienteId', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('clienteId'), bonificacionController.getByCliente);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), bonificacionController.getById);
+router.post('/', requireRole('Administrador'), bonificacionController.create);
 
 module.exports = router;
+

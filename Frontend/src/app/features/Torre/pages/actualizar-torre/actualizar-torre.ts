@@ -43,8 +43,12 @@ export class ActualizarTorre implements OnInit {
   ngOnInit(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
+      } catch {
+        this.esAdmin = false;
+      }
     }
 
     if (!this.esAdmin) {
@@ -92,7 +96,8 @@ export class ActualizarTorre implements OnInit {
       () => {
         alert('No se pudo obtener la ubicación GPS.');
         this.cargandoGps = false;
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
     );
   }
 

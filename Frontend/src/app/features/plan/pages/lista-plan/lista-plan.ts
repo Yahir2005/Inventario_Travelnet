@@ -30,8 +30,12 @@ export class ListaPlan implements OnInit {
   ngOnInit(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      } catch {
+        this.esAdmin = false;
+      }
     }
     this.cargarPlanes();
   }
@@ -67,7 +71,9 @@ export class ListaPlan implements OnInit {
 
     this.planService.actualizarPlan(plan.PlanId, { Active: nuevoEstado }).subscribe({
       next: () => {
-        plan.Active = nuevoEstado;
+        this.planes.update(lista =>
+          lista.map(p => (p.PlanId === plan.PlanId ? { ...p, Active: nuevoEstado } : p))
+        );
       },
       error: (err) => {
         console.error('Error al cambiar estado del plan:', err);
