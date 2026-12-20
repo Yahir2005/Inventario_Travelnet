@@ -1,6 +1,13 @@
 import Dexie, { Table } from 'dexie';
 import { Injectable } from '@angular/core';
 
+export interface MapaOfflineRecord {
+  id: string;
+  blob: Blob;
+  sizeBytes: number;
+  updatedAt: string;
+}
+
 /**
  * BASE DE DATOS LOCAL DEL NAVEGADOR (AppDB - Dexie / IndexedDB)
  * -------------------------------------------------------------
@@ -32,6 +39,7 @@ export class AppDB extends Dexie {
   cacheLocalidades!: Table<any, number>;
   cachePlanes!: Table<any, number>;
   cacheTarifas!: Table<any, number>;
+  mapaOffline!: Table<MapaOfflineRecord, string>;
 
   constructor() {
     super('TravelNetOfflineDB');
@@ -96,6 +104,24 @@ export class AppDB extends Dexie {
       cacheLocalidades: '++id',
       cachePlanes: '++id',
       cacheTarifas: '++id'
+    });
+
+    this.version(7).stores({
+      pagosPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      clientesPendientes: '++id, Uuid_local, tempClienteId, ownerUsuarioId',
+      instalacionesPendientes: '++id, Uuid_local, tempInstalacionId, ClienteId, ownerUsuarioId',
+      imagenesPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      cacheClientes: '++id, ClienteId',
+      cacheClientesBasico: '++id, ClienteId',
+      cachePagos: '++id, InstalacionId',
+      cacheInstalaciones: '++id, InstalacionId',
+      cacheMensualidades: '++id, instalacionId',
+      cacheOlts: '++id',
+      cacheTorres: '++id',
+      cacheLocalidades: '++id',
+      cachePlanes: '++id',
+      cacheTarifas: '++id',
+      mapaOffline: 'id'
     });
   }
 }
