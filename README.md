@@ -15,8 +15,8 @@ Imagina que este sistema funciona como un **restaurante**:
    Es el **mesero y el cocinero**. Recibe las peticiones que hace la pantalla (por ejemplo: *"guarda este pago"* o *"dame la lista de clientes"*), revisa que el usuario tenga permiso y se comunica con la base de datos.
 3. **La Base de Datos (`Database/` — MariaDB / MySQL):**  
    Es el **archivero** donde se guarda toda la información de forma segura (clientes, planes de internet, instalaciones, pagos, cortes de caja y usuarios).
-4. **El Modo Offline (Sin Internet — IndexedDB / Dexie):**  
-   Es como una **libreta de notas temporal** dentro del navegador. Si un instalador en la calle se queda sin internet, el navegador guarda el cliente, la instalación, la foto o el pago en esa libreta (`IndexedDB`). En cuanto regresa el internet, el sistema envía todo automáticamente al servidor.
+4. **El Modo Offline y Mapa Vectorial (Sin Internet — IndexedDB / Dexie + MapLibre GL + PMTiles):**  
+   Es como una **libreta de notas y mapa de bolsillo** dentro del navegador. Si un instalador en la calle se queda sin internet, el navegador guarda clientes, instalaciones, fotos y pagos en `IndexedDB` (con `Uuid_local` para evitar duplicados al reintentar) y permite consultar el **mapa vectorial offline** (`cobertura_travelnet.pmtiles`) sin señal celular. En cuanto regresa el internet, el sistema sincroniza todo automáticamente al servidor.
 
 ---
 
@@ -26,35 +26,47 @@ El proyecto se divide en **3 carpetas principales**:
 
 ```text
 Inventario_Travelnet/
-├── Database/                 # Archivos SQL para crear la base de datos
-│   └── Travelnet.sql         # Estructura de tablas y procedimientos almacenados
+├── Database/                       # Archivos SQL para la base de datos
+│   ├── Travelnet.sql               # Estructura base de tablas y procedimientos almacenados
+│   └── migrations/                 # Scripts incrementales seguros (índices y columnas nuevas)
+│       ├── 2026_12_indices_pagos.sql
+│       └── 2026_12_cliente_uuid.sql
 │
-├── Backend/                  # Servidor (Node.js + Express)
-│   ├── app.js                # Archivo principal que configura el servidor y la seguridad
-│   ├── bin/www               # Archivo que enciende el servidor en el puerto 3000
-│   ├── public/uploads/       # Carpeta donde se guardan las fotos de las instalaciones
-│   ├── routes/               # Define las direcciones URL (ej. /api/cliente, /api/pago)
+├── Backend/                        # Servidor (Node.js + Express)
+│   ├── app.js                      # Configuración principal, CORS (incl. Range), JWT y rutas
+│   ├── bin/www                     # Punto de entrada que enciende el servidor en el puerto 3000
+│   ├── public/
+│   │   ├── uploads/                # Fotos de evidencia de las instalaciones (validadas por magic bytes)
+│   │   └── maps/                   # Archivo PMTiles de cobertura regional (cobertura_travelnet.pmtiles)
+│   ├── routes/                     # Endpoints REST protegidos por RBAC (requireRole) y validateIdParam
 │   └── src/
-│       ├── config/           # Conexión a MariaDB (database.js) y llave secreta (jwt.js)
-│       ├── controller/       # Recibe los datos del navegador y responde (Controladores)
-│       └── model/            # Contiene las consultas SQL hacia la base de datos (Modelos)
+│       ├── config/                 # Conexión a MariaDB (database.js) y secreto JWT (jwt.js)
+│       ├── middleware/             # Control de roles RBAC y validación de parámetros :id
+│       ├── controller/             # Controladores con listas blancas y manejo centralizado de errores
+│       └── model/                  # Consultas SQL y transacciones (beginTransaction / commit / rollback)
 │
-└── Frontend/                 # Aplicación Web (Angular)
+└── Frontend/                       # Aplicación Web PWA (Angular 21 + Dexie + MapLibre GL)
+    ├── angular.json                # Estilos y publicación del worker de MapLibre (/assets/maplibre)
+    ├── ngsw-config.json            # Configuración de Service Worker (PWA offline)
     └── src/
-        ├── environments/     # Configuración de la dirección del servidor (localhost:3000)
+        ├── environments/           # URLs del servidor API y archivos estáticos
         └── app/
-            ├── db/           # Base de datos local (app.db.ts) para funcionar sin internet
-            ├── shared/       # Componentes compartidos (barra de navegación, login guard)
-            └── features/     # Módulos del sistema organizados por tema:
+            ├── db/                 # Base de datos local Dexie v7 (app.db.ts, incl. tabla mapaOffline)
+            ├── shared/             # Navbar, interceptores JWT, guards, OfflineMapService y <app-mapa-offline>
+            └── features/           # Módulos del sistema organizados por dominio:
                 ├── home/                 # Panel principal con tarjetas de resumen
-                ├── usuario/              # Login y administración de usuarios
-                ├── cliente/              # Registro y listado de clientes
-                ├── instalacion/          # Registro de instalaciones con ubicación GPS
-                ├── imagen_instalacion/   # Captura de fotos con marca de agua y GPS
-                ├── pago/                 # Cobros, recibos/tickets y sincronización offline
+                ├── usuario/              # Login JWT y administración de usuarios
+                ├── cliente/              # Registro y listado de clientes (con idempotencia offline)
+                ├── instalacion/          # Instalaciones con GPS, mapa vectorial offline y Google Maps
+                ├── imagen_instalacion/   # Captura de fotos con cámara, marca de agua y GPS
+                ├── pago/                 # Cobros, tickets térmicos y SyncService offline
                 ├── mensualidad/          # Historial de meses pagados o cancelados
-                ├── corte-caja/           # Cortes de caja diarios
+                ├── corte-caja/           # Cortes de caja diarios con cálculo en servidor
                 ├── plan/                 # Planes de megas y tarifas
+                ├── bonificacion/         # Descuentos y bonificaciones
+                ├── servicio/             # Servicios y reportes técnicos
+                ├── localidad/            # Catálogo de localidades
+                ├── infraestructura/      # Equipos e infraestructura de red
                 ├── OLT/                  # Equipos de fibra óptica
                 └── Torre/                # Antenas / torres inalámbricas
 ```
@@ -98,8 +110,18 @@ El código de Angular está organizado por **funcionalidades (`features/`)**. De
    - `toggleTheme()`: Cambia entre **Modo Claro** y **Modo Oscuro** guardando tu preferencia.
 3. **Servicio de Sincronización (`SyncService` en `features/pago/services/sync.service.ts`)**:  
    - `estaEnLinea()`: Detecta si tienes conexión a internet.
-   - `encolarClienteOffline()`, `encolarInstalacionOffline()`, `encolarImagenOffline()`, `encolarPagoOffline()`: Guardan registros nuevos en la memoria del navegador cuando no hay internet.
-   - `sincronizarTodo()`: Se activa solo cuando vuelve el internet (o al presionar el botón de pendientes en la barra superior) y sube todo en orden: **1° Clientes ➔ 2° Instalaciones ➔ 3° Fotos ➔ 4° Pagos**.
+   - `encolarClienteOffline()`, `encolarInstalacionOffline()`, `encolarImagenOffline()`, `encolarPagoOffline()`: Guardan registros nuevos en `IndexedDB` etiquetados con `UsuarioId` y `Uuid_local` (usando `generarUuid()` compatible también en redes locales HTTP).
+   - `sincronizarTodo()`: Se activa automáticamente al recuperar conexión o al iniciar sesión, subiendo en orden **1° Clientes ➔ 2° Instalaciones ➔ 3° Fotos ➔ 4° Pagos**. Si el token expira (`401`), detiene el ciclo conservando intacta la cola pendiente.
+4. **Mapa Vectorial Offline (`OfflineMapService` + `<app-mapa-offline>` en `shared/`):**  
+   - Descarga `/maps/cobertura_travelnet.pmtiles` del servidor y lo guarda como `Blob` en la tabla `mapaOffline` de Dexie (`IndexedDB`).
+   - Registra el protocolo `pmtiles://` en **MapLibre GL v6** usando `FileSource` oficial de `pmtiles` y un Web Worker local (`/assets/maplibre/maplibre-gl-worker.mjs`, precargado también por la PWA).
+   - Construye las capas vectoriales dinámicamente desde `vector_layers` sin depender de fuentes externas (`glyphs`), extrae automáticamente coordenadas desde `Ubicacion_Maps`, muestra el marcador de la instalación y la posición GPS en vivo del técnico (`watchPosition`), manteniendo el enlace externo a Google Maps como respaldo.
+
+### Seguridad y Reglas de Integridad (Backend)
+- **Autenticación y Roles (RBAC):** JWT firmado con `HS256`, contraseñas hasheadas de forma asíncrona con `bcrypt`, y control de permisos por rol (`Administrador`, `Mostrador`, `Instalador`) mediante `requireRole`.
+- **Prevención de IDOR y Mass Assignment:** Listas blancas de campos en todos los controladores, validación estricta de `:id` enteros positivos (`400`), bloqueo de alteración de `Saldo_Actual` y `MontoTotal_Calculado` desde el cliente, e impedimento para que un administrador se desactive a sí mismo.
+- **Integridad Financiera y Referencial:** Transacciones SQL explícitas en cobros, cancelaciones y creación de planes; bloqueo (`409 Conflict`) al intentar modificar pagos ya incluidos en un corte de caja o desactivar catálogos (`Plan`, `OLT`, `Torre`, `Infraestructura`) con instalaciones activas.
+- **Evidencias Fotográficas Seguras:** Validación de tipo real por *magic bytes* (`jpeg`, `png`, `webp`), límite de **5 MB**, deduplicación por `Uuid_local` y eliminación automática del archivo si falla el registro en MariaDB.
 
 ---
 
@@ -144,9 +166,11 @@ cd Inventario_Travelnet
    ```bash
    mysql -u root -p
    ```
-2. Importa el archivo que crea la base de datos `Travelnet` y todas sus tablas:
+2. Importa el archivo que crea la base de datos `Travelnet` y todas sus tablas, seguido de las migraciones incrementales:
    ```bash
    mysql -u root -p < Database/Travelnet.sql
+   mysql -u root -p Travelnet < Database/migrations/2026_12_indices_pagos.sql
+   mysql -u root -p Travelnet < Database/migrations/2026_12_cliente_uuid.sql
    ```
 3. Crea los usuarios de base de datos por rol ejecutando en tu consola de MariaDB/MySQL los comandos SQL de creación de usuarios (`mysql_login`, `mysql_admin`, `mysql_mostrador`, `mysql_instalador`) o usando tu usuario administrador de MariaDB en el archivo `.env`.
 
@@ -161,21 +185,24 @@ PORT=3000
 DB_HOST=localhost
 DB_NAME=Travelnet
 
+# Lista blanca de orígenes permitidos por CORS (separados por coma)
+CORS_ORIGINS=http://localhost:4200,http://127.0.0.1:4200,http://localhost,http://127.0.0.1
+
 # Secreto para firmar sesiones JWT (debe tener al menos 16 caracteres)
-JWT_SECRET=TravelNet_Clave_Secreta_Segura_2026!
+JWT_SECRET=CAMBIA_ESTA_CLAVE_SECRETA_DE_MINIMO_16_CARACTERES
 
 # Usuarios de Base de Datos por Rol
 DB_USER_LOGIN=mysql_login
-DB_PASS_LOGIN=wSN89tFdP/kJBoO//X/Dmw==
+DB_PASS_LOGIN=tu_password_login
 
 DB_USER_ADMIN=mysql_admin
-DB_PASS_ADMIN=2VVW/ny586Va9IYw77yzpw==
+DB_PASS_ADMIN=tu_password_admin
 
 DB_USER_MOSTRADOR=mysql_mostrador
-DB_PASS_MOSTRADOR=VXOqrWgXLHncpIDtJX5QEQ==
+DB_PASS_MOSTRADOR=tu_password_mostrador
 
 DB_USER_INSTALADOR=mysql_instalador
-DB_PASS_INSTALADOR=VGTrJToS78W/SKwuXdOzfQ==
+DB_PASS_INSTALADOR=tu_password_instalador
 ```
 
 > 💡 **Tip para principiantes:** Si en tu computadora de pruebas solo tienes el usuario `root` en tu base de datos, puedes poner `root` en los cuatro `DB_USER_*` y la contraseña de tu `root` en los cuatro `DB_PASS_*` para probar rápidamente.
@@ -228,7 +255,7 @@ Si quieres probar el sistema desde un celular o desde otra laptop conectada al m
      serverUrl: 'http://192.168.1.50:3000'
    };
    ```
-3. En `Backend/app.js`, agrega `http://192.168.1.50:4200` en la lista de `cors({ origin: [...] })`.
+3. En `Backend/.env`, agrega `http://192.168.1.50:4200` dentro de la variable `CORS_ORIGINS` (separado por coma) y reinicia el servidor Backend.
 4. Inicia Angular permitiendo conexiones externas:
    ```bash
    npx ng serve --host 0.0.0.0
@@ -245,3 +272,5 @@ Si quieres probar el sistema desde un celular o desde otra laptop conectada al m
 | **`JWT_SECRET no está configurado`** | Falta el archivo `.env` dentro de la carpeta `Backend/`. | Crea el archivo `Backend/.env` como se indica en el **Paso 3**. |
 | **`Port 3000 is already in use`** | Ya tienes otra terminal con el Backend encendido. | Cierra la terminal anterior o detén el proceso con `Ctrl + C`. |
 | **No abre la cámara al tomar foto de evidencia** | Los navegadores solo permiten usar la cámara en `localhost` o con `https://`. | Haz la prueba entrando desde `http://localhost:4200` o usa el botón de **Subir imagen manual**. |
+| **El mapa offline sale gris y consola marca `Worker failed to load`** | `ng serve` no se reinició tras actualizar `angular.json` y no publica `/assets/maplibre/maplibre-gl-worker.mjs`. | Detén `ng serve` (`Ctrl + C`), vuélvelo a iniciar con `npm start` y recarga el navegador. |
+| **Error `CORS` o estado `204` al iniciar sesión** | El origen desde donde abres el Frontend no está en `CORS_ORIGINS` de `Backend/.env`. | Agrega la URL exacta (ej. `http://localhost:4200` o `http://192.168.1.50:4200`) a `CORS_ORIGINS` y reinicia el Backend. |
