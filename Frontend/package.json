@@ -20,6 +20,8 @@
     "@angular/service-worker": "^21.2.21",
     "bootstrap": "^5.3.8",
     "dexie": "^4.4.5",
+    "maplibre-gl": "^6.23.0",
+    "pmtiles": "^4.5.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
     "xlsx": "^0.18.5"
