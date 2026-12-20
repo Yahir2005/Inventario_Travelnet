@@ -8,6 +8,9 @@ export interface InstalacionDetallada {
     OLTId: number | null;
     TorreId: number | null;
     LocalidadId: number | null;
+    Latitud?: number | null;
+    Longitud?: number | null;
+    Url_Maps?: string | null;
     Ubicacion_Maps: string;
     Nombre_Wifi: string;
     Password_Wifi: string;

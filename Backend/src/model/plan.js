@@ -8,6 +8,21 @@
  * ============================================================================
  */
 
+const MODALIDAD_MESES = {
+    'Mensual': 1,
+    'Bimestral': 2,
+    'Trimestral': 3,
+    'Cuatrimestral': 4,
+    'Quinquemestral': 5,
+    'Semestral': 6,
+    'Heptamestral': 7,
+    'Octomestral': 8,
+    'Nonamestral': 9,
+    'Decamestral': 10,
+    'Oncemestral': 11,
+    'Anual': 12
+};
+
 const Plan = {
     /**
      * Obtiene todos los planes de internet junto con su arreglo de `Tarifas` asociadas.
@@ -15,7 +30,7 @@ const Plan = {
     findAll: async (db) => {
         const planes = await db.query('SELECT PlanId, Nombre, Velocidad_Mbps, Active FROM Plan');
         const tarifas = await db.query(
-            `SELECT pt.TarifaId, pt.PlanId, pt.Modalidad, pt.Precio, p.Nombre AS Nombre_Plan, p.Velocidad_Mbps
+            `SELECT pt.TarifaId, pt.PlanId, pt.Nombre_Modalidad, pt.Nombre_Modalidad AS Modalidad, pt.Duracion_Meses, pt.Precio, pt.Active, p.Nombre AS Nombre_Plan, p.Velocidad_Mbps
              FROM Plan_Tarifa pt
              INNER JOIN Plan p ON pt.PlanId = p.PlanId`
         );
@@ -46,7 +61,7 @@ const Plan = {
         if (!rows[0]) return undefined;
 
         const tarifas = await db.query(
-            'SELECT TarifaId, PlanId, Modalidad, Precio FROM Plan_Tarifa WHERE PlanId = ?',
+            'SELECT TarifaId, PlanId, Nombre_Modalidad, Nombre_Modalidad AS Modalidad, Duracion_Meses, Precio, Active FROM Plan_Tarifa WHERE PlanId = ?',
             [id]
         );
 
@@ -70,10 +85,13 @@ const Plan = {
 
         if (Array.isArray(Tarifas)) {
             for (const t of Tarifas) {
-                if (t && t.Modalidad && t.Precio !== undefined) {
+                if (t && (t.Nombre_Modalidad || t.Modalidad) && t.Precio !== undefined) {
+                    const nomModalidad = t.Nombre_Modalidad || t.Modalidad || 'Mensual';
+                    const duracion = Number(t.Duracion_Meses) || MODALIDAD_MESES[nomModalidad] || 1;
+                    const active = t.Active !== undefined ? (t.Active ? 1 : 0) : 1;
                     await db.query(
-                        'INSERT INTO Plan_Tarifa (PlanId, Modalidad, Precio) VALUES (?, ?, ?)',
-                        [planId, t.Modalidad, t.Precio]
+                        'INSERT INTO Plan_Tarifa (PlanId, Nombre_Modalidad, Duracion_Meses, Precio, Active) VALUES (?, ?, ?, ?, ?)',
+                        [planId, nomModalidad, duracion, t.Precio, active]
                     );
                 }
             }
@@ -131,8 +149,11 @@ const Plan = {
                 p.Nombre AS Nombre_Plan,
                 p.Velocidad_Mbps,
                 p.Active AS Plan_Activo,
-                pt.Modalidad,
-                pt.Precio
+                pt.Nombre_Modalidad,
+                pt.Nombre_Modalidad AS Modalidad,
+                pt.Duracion_Meses,
+                pt.Precio,
+                pt.Active
              FROM Plan_Tarifa pt
              INNER JOIN Plan p ON pt.PlanId = p.PlanId
              ORDER BY p.Velocidad_Mbps ASC, pt.TarifaId ASC`
@@ -149,8 +170,11 @@ const Plan = {
                 pt.PlanId,
                 p.Nombre AS Nombre_Plan,
                 p.Velocidad_Mbps,
-                pt.Modalidad,
-                pt.Precio
+                pt.Nombre_Modalidad,
+                pt.Nombre_Modalidad AS Modalidad,
+                pt.Duracion_Meses,
+                pt.Precio,
+                pt.Active
              FROM Plan_Tarifa pt
              INNER JOIN Plan p ON pt.PlanId = p.PlanId
              WHERE pt.TarifaId = ?`,
@@ -163,10 +187,13 @@ const Plan = {
      * Agrega una nueva modalidad/precio (`Plan_Tarifa`) a un plan existente.
      */
     createTarifa: async (db, data) => {
-        const { PlanId, Modalidad, Precio } = data;
+        const { PlanId, Modalidad, Nombre_Modalidad, Duracion_Meses, Precio, Active } = data;
+        const nomModalidad = Nombre_Modalidad || Modalidad || 'Mensual';
+        const duracion = Number(Duracion_Meses) || MODALIDAD_MESES[nomModalidad] || 1;
+        const active = Active !== undefined ? (Active ? 1 : 0) : 1;
         const result = await db.query(
-            'INSERT INTO Plan_Tarifa (PlanId, Modalidad, Precio) VALUES (?, ?, ?)',
-            [PlanId, Modalidad || 'Mensual', Precio]
+            'INSERT INTO Plan_Tarifa (PlanId, Nombre_Modalidad, Duracion_Meses, Precio, Active) VALUES (?, ?, ?, ?, ?)',
+            [PlanId, nomModalidad, duracion, Precio, active]
         );
         return await Plan.findTarifaByPk(db, Number(result.insertId));
     },
@@ -175,7 +202,7 @@ const Plan = {
      * Actualiza la modalidad o el precio de una tarifa específica.
      */
     updateTarifa: async (db, tarifaId, data) => {
-        const { PlanId, Modalidad, Precio } = data;
+        const { PlanId, Modalidad, Nombre_Modalidad, Duracion_Meses, Precio, Active } = data;
         const sets = [];
         const params = [];
 
@@ -183,13 +210,26 @@ const Plan = {
             sets.push('PlanId = ?');
             params.push(PlanId);
         }
-        if (Modalidad !== undefined) {
-            sets.push('Modalidad = ?');
-            params.push(Modalidad);
+        if (Nombre_Modalidad !== undefined || Modalidad !== undefined) {
+            const nom = Nombre_Modalidad || Modalidad;
+            sets.push('Nombre_Modalidad = ?');
+            params.push(nom);
+            if (Duracion_Meses === undefined) {
+                sets.push('Duracion_Meses = ?');
+                params.push(MODALIDAD_MESES[nom] || 1);
+            }
+        }
+        if (Duracion_Meses !== undefined) {
+            sets.push('Duracion_Meses = ?');
+            params.push(Number(Duracion_Meses));
         }
         if (Precio !== undefined) {
             sets.push('Precio = ?');
             params.push(Precio);
+        }
+        if (Active !== undefined) {
+            sets.push('Active = ?');
+            params.push(Active ? 1 : 0);
         }
 
         if (sets.length > 0) {
@@ -201,10 +241,10 @@ const Plan = {
     },
 
     /**
-     * Elimina una tarifa por su ID (`TarifaId`).
+     * Elimina o desactiva una tarifa por su ID (`TarifaId`).
      */
     removeTarifa: async (db, tarifaId) => {
-        const result = await db.query('DELETE FROM Plan_Tarifa WHERE TarifaId = ?', [tarifaId]);
+        const result = await db.query('UPDATE Plan_Tarifa SET Active = FALSE WHERE TarifaId = ?', [tarifaId]);
         return result.affectedRows > 0;
     }
 };

@@ -62,6 +62,7 @@ export class InsertarPago implements OnInit {
     UsuarioId: null,
     Tipo_Pago: 'Efectivo',
     Numero_cuenta: '',
+    Referencia_Externa: '',
     Descuento: null,
     Monto: null,
     Estado_Pago: 'Completado',
@@ -70,6 +71,10 @@ export class InsertarPago implements OnInit {
     Cantidad_Meses: 1,
     Concepto: ''
   };
+
+  requiereCuenta(tipo: string): boolean {
+    return ['Transferencia', 'Cheque', 'Paypal', 'MercadoPago'].includes(tipo);
+  }
 
   ngOnInit(): void {
     this.pago.UsuarioId = this.obtenerUsuarioActual();
@@ -110,6 +115,11 @@ export class InsertarPago implements OnInit {
       this.pago.Mes = mesInicio;
       this.pago.Anio = anioInicio;
       this.pago.Cantidad_Meses = inst.Modalidad_Servicio ? (this.modalidadMesesMap[inst.Modalidad_Servicio] || 1) : 1;
+      if (inst.Precio_Tarifa) {
+        const mesesTarifa = inst.Modalidad_Servicio ? (this.modalidadMesesMap[inst.Modalidad_Servicio] || 1) : 1;
+        const precioMensual = Number(inst.Precio_Tarifa) / mesesTarifa;
+        this.pago.Monto = Number((precioMensual * Number(this.pago.Cantidad_Meses)).toFixed(2));
+      }
       this.actualizarConcepto();
     }
   }
@@ -142,19 +152,19 @@ export class InsertarPago implements OnInit {
       alert('Selecciona una instalación.');
       return;
     }
-    if (this.pago.Monto === null || this.pago.Monto === undefined || this.pago.Monto < 0) {
-      alert('El monto es obligatorio y debe ser mayor o igual a 0.');
+    if (this.pago.Monto === null || this.pago.Monto === undefined || Number(this.pago.Monto) <= 0) {
+      alert('El monto es obligatorio y debe ser mayor a 0.');
       return;
     }
-    if (this.pago.Tipo_Pago !== 'Efectivo' && !this.pago.Numero_cuenta) {
-      alert('Indica el número de cuenta para este tipo de pago.');
+    if (this.requiereCuenta(this.pago.Tipo_Pago) && !this.pago.Numero_cuenta) {
+      alert('Indica el número de cuenta para este método de pago.');
       return;
     }
 
     this.guardando.set(true);
 
-    if (!this.pago.Uuid_local && typeof crypto !== 'undefined' && crypto.randomUUID) {
-      this.pago.Uuid_local = crypto.randomUUID();
+    if (!this.pago.Uuid_local) {
+      this.pago.Uuid_local = this.syncService.generarUuid('pago');
     }
 
     if (this.syncService.estaEnLinea()) {
@@ -165,13 +175,13 @@ export class InsertarPago implements OnInit {
         },
         error: async (err) => {
           console.error('Error al registrar el pago', err);
-          // Si el servidor está caído o hay fallo de red (status 0, 503, 504)
-          if (err.status === 0 || err.status >= 500) {
+          // Solo encolar localmente en errores de red o disponibilidad del servidor
+          if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
              console.warn('El servidor no respondió, guardando localmente como fallback...');
              await this.guardarLocalmente();
           } else {
              this.guardando.set(false);
-             alert('Ocurrió un error al registrar el pago en el servidor.');
+             alert(err?.error?.error || 'Ocurrió un error al registrar el pago en el servidor.');
           }
         }
       });
@@ -337,8 +347,12 @@ export class InsertarPago implements OnInit {
   private obtenerUsuarioActual(): number | null {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      return usuario.UsuarioId ?? null;
+      try {
+        const usuario = JSON.parse(usuarioString);
+        return usuario.UsuarioId ?? null;
+      } catch {
+        return null;
+      }
     }
     return null;
   }

@@ -21,6 +21,7 @@ const { calcularAtraso } = require('./pago');
 const SELECT_CLIENTE = `
     SELECT
         ClienteId,
+        UsuarioId,
         Nombre_Cliente,
         Telefono,
         Calle,
@@ -59,6 +60,7 @@ const Cliente = {
      */
     create: async (db, data) => {
         const {
+            UsuarioId,
             Nombre_Cliente,
             Telefono,
             Calle,
@@ -67,29 +69,82 @@ const Cliente = {
             Codigo_Postal,
             Direccion,
             Saldo_Actual,
-            TipoCliente
+            TipoCliente,
+            Uuid_local
         } = data;
 
         // Si no se especificó `Calle` por separado, usamos `Direccion` como respaldo
         const calleFinal = Calle !== undefined ? Calle : (Direccion || null);
+        const uuidVal = typeof Uuid_local === 'string' && Uuid_local.trim() ? Uuid_local.trim().slice(0, 36) : null;
 
-        const result = await db.query(
-            `INSERT INTO Cliente (
-                Nombre_Cliente, Telefono, Calle, Numero, Colonia, Codigo_Postal, Saldo_Actual, TipoCliente
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-                Nombre_Cliente,
-                Telefono || null,
-                calleFinal,
-                Numero || null,
-                Colonia || null,
-                Codigo_Postal || null,
-                Saldo_Actual ?? 0.00,
-                TipoCliente || 'Fisica'
-            ]
-        );
-        // `result.insertId` contiene el ID autoincremental generado por MariaDB
-        return await Cliente.findByPk(db, Number(result.insertId));
+        // Idempotencia para clientes sincronizados desde modo Offline
+        if (uuidVal) {
+            try {
+                const dup = await db.query(
+                    'SELECT ClienteId FROM Cliente WHERE Uuid_local = ? LIMIT 1',
+                    [uuidVal]
+                );
+                if (dup.length > 0) {
+                    return await Cliente.findByPk(db, dup[0].ClienteId);
+                }
+            } catch (err) {
+                if (err.errno !== 1054 && err.code !== 'ER_BAD_FIELD_ERROR') {
+                    throw err;
+                }
+            }
+        }
+
+        try {
+            const result = await db.query(
+                `INSERT INTO Cliente (
+                    UsuarioId, Nombre_Cliente, Telefono, Calle, Numero, Colonia, Codigo_Postal, Saldo_Actual, TipoCliente, Uuid_local
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [
+                    null,
+                    Nombre_Cliente,
+                    Telefono || null,
+                    calleFinal,
+                    Numero || null,
+                    Colonia || null,
+                    Codigo_Postal || null,
+                    0.00,
+                    TipoCliente || 'Fisica',
+                    uuidVal
+                ]
+            );
+            // `result.insertId` contiene el ID autoincremental generado por MariaDB
+            return await Cliente.findByPk(db, Number(result.insertId));
+        } catch (error) {
+            if (uuidVal && (error.errno === 1062 || error.code === 'ER_DUP_ENTRY')) {
+                const dup = await db.query(
+                    'SELECT ClienteId FROM Cliente WHERE Uuid_local = ? LIMIT 1',
+                    [uuidVal]
+                );
+                if (dup.length > 0) {
+                    return await Cliente.findByPk(db, dup[0].ClienteId);
+                }
+            }
+            if (error.errno === 1054 || error.code === 'ER_BAD_FIELD_ERROR') {
+                const result = await db.query(
+                    `INSERT INTO Cliente (
+                        UsuarioId, Nombre_Cliente, Telefono, Calle, Numero, Colonia, Codigo_Postal, Saldo_Actual, TipoCliente
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    [
+                        null,
+                        Nombre_Cliente,
+                        Telefono || null,
+                        calleFinal,
+                        Numero || null,
+                        Colonia || null,
+                        Codigo_Postal || null,
+                        0.00,
+                        TipoCliente || 'Fisica'
+                    ]
+                );
+                return await Cliente.findByPk(db, Number(result.insertId));
+            }
+            throw error;
+        }
     },
 
     /**
@@ -97,6 +152,7 @@ const Cliente = {
      */
     update: async (db, id, data) => {
         const {
+            UsuarioId,
             Nombre_Cliente,
             Telefono,
             Calle,
@@ -136,10 +192,6 @@ const Cliente = {
         if (Codigo_Postal !== undefined) {
             sets.push('Codigo_Postal = ?');
             params.push(Codigo_Postal);
-        }
-        if (Saldo_Actual !== undefined) {
-            sets.push('Saldo_Actual = ?');
-            params.push(Saldo_Actual);
         }
         if (Active !== undefined) {
             sets.push('Active = ?');
@@ -184,6 +236,7 @@ const Cliente = {
             rows = await db.query(`
                 SELECT 
                     c.ClienteId,
+                    c.UsuarioId,
                     c.Nombre_Cliente,
                     c.Telefono,
                     c.Calle,
@@ -200,11 +253,16 @@ const Cliente = {
                     pt.PlanId,
                     pl.Nombre AS Plan,
                     pl.Velocidad_Mbps,
-                    pt.Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad,
+                    pt.Duracion_Meses,
                     pt.Precio AS Precio_Tarifa,
 
                     i.InfraestructuraId,
                     inf.Tipo AS Tipo_Infraestructura,
+                    inf.Latitud AS Latitud_Infraestructura,
+                    inf.Longitud AS Longitud_Infraestructura,
+                    inf.Active AS Infraestructura_Activa,
                     CASE
                         WHEN inf.Tipo = 'OLT' THEN 'Fibra'
                         WHEN inf.Tipo = 'Torre' THEN 'Antena'
@@ -220,7 +278,10 @@ const Cliente = {
                     i.LocalidadId,
                     lo.NombreLocalidad AS Localidad,
 
-                    i.Ubicacion_Maps,
+                    i.Latitud,
+                    i.Longitud,
+                    i.Url_Maps,
+                    COALESCE(i.Url_Maps, IF(i.Latitud IS NOT NULL AND i.Longitud IS NOT NULL, CONCAT('https://maps.google.com?q=', i.Latitud, ',', i.Longitud), NULL)) AS Ubicacion_Maps,
                     i.Nombre_Wifi,
                     i.Password_Wifi,
                     i.Active AS Instalacion_Activa,
@@ -286,6 +347,7 @@ const Cliente = {
                 rows = await db.query(`
                     SELECT 
                         c.ClienteId,
+                        c.UsuarioId,
                         c.Nombre_Cliente,
                         c.Telefono,
                         c.Calle,
@@ -302,11 +364,16 @@ const Cliente = {
                         pt.PlanId,
                         pl.Nombre AS Plan,
                         pl.Velocidad_Mbps,
-                        pt.Modalidad AS Modalidad_Servicio,
+                        pt.Nombre_Modalidad AS Modalidad_Servicio,
+                        pt.Nombre_Modalidad AS Modalidad,
+                        pt.Duracion_Meses,
                         pt.Precio AS Precio_Tarifa,
 
                         i.InfraestructuraId,
                         inf.Tipo AS Tipo_Infraestructura,
+                        inf.Latitud AS Latitud_Infraestructura,
+                        inf.Longitud AS Longitud_Infraestructura,
+                        inf.Active AS Infraestructura_Activa,
                         CASE
                             WHEN inf.Tipo = 'OLT' THEN 'Fibra'
                             WHEN inf.Tipo = 'Torre' THEN 'Antena'
@@ -322,7 +389,10 @@ const Cliente = {
                         i.LocalidadId,
                         lo.NombreLocalidad AS Localidad,
 
-                        i.Ubicacion_Maps,
+                        i.Latitud,
+                        i.Longitud,
+                        i.Url_Maps,
+                        COALESCE(i.Url_Maps, IF(i.Latitud IS NOT NULL AND i.Longitud IS NOT NULL, CONCAT('https://maps.google.com?q=', i.Latitud, ',', i.Longitud), NULL)) AS Ubicacion_Maps,
                         i.Nombre_Wifi,
                         i.Password_Wifi,
                         i.Active AS Instalacion_Activa,

@@ -29,9 +29,9 @@ const BCRYPT_PREFIX = /^\$2[aby]\$/;
             'SELECT CHARACTER_MAXIMUM_LENGTH AS MaxLength FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = "Usuario" AND COLUMN_NAME = "Password"'
         );
 
-        if (!maxLength || maxLength < 100) {
-            await conn.query('ALTER TABLE Usuario MODIFY COLUMN Password VARCHAR(100)');
-            console.log('✔ Columna Password ampliada a VARCHAR(100).');
+        if (!maxLength || maxLength < 255) {
+            await conn.query('ALTER TABLE Usuario MODIFY COLUMN Password VARCHAR(255)');
+            console.log('✔ Columna Password ampliada a VARCHAR(255).');
         }
 
         // 3. Recorrer todos los usuarios y encriptar solo las contraseñas que aún estén en texto plano

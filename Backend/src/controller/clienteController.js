@@ -1,4 +1,6 @@
-const Cliente =  require('../model/cliente');
+const Cliente = require('../model/cliente');
+
+const TIPOS_CLIENTE_VALIDOS = ['Fisica', 'Moral'];
 
 /**
  * ============================================================================
@@ -10,71 +12,130 @@ const Cliente =  require('../model/cliente');
  */
 
 /** Obtiene todos los clientes (catálogo general) */
-const getAll = async (req,res) => {
+const getAll = async (req, res, next) => {
     try {
         const cliente = await Cliente.findAll(req.db);
         res.json(cliente);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
 /** Busca un cliente específico por su ID (`req.params.id`) */
-const getById = async (req,res) => {
+const getById = async (req, res, next) => {
     try {
-        const cliente = await Cliente.findByPk(req.db,req.params.id);
-        if(!cliente) return res.status(404).json({ error: 'Cliente no encontrado'});
+        const cliente = await Cliente.findByPk(req.db, req.params.id);
+        if (!cliente) return res.status(404).json({ error: 'Cliente no encontrado' });
         res.json(cliente);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
-/** Crea un nuevo cliente tras verificar que `Nombre_Cliente` no venga vacío */
-const create = async (req,res) => {
+/** Crea un nuevo cliente con lista blanca de campos (bloqueando Saldo_Actual y UsuarioId) */
+const create = async (req, res, next) => {
     try {
-        if (!req.body.Nombre_Cliente || !String(req.body.Nombre_Cliente).trim()) {
+        const {
+            Nombre_Cliente,
+            Telefono,
+            Calle,
+            Numero,
+            Colonia,
+            Codigo_Postal,
+            Direccion,
+            TipoCliente,
+            Uuid_local
+        } = req.body || {};
+
+        if (!Nombre_Cliente || !String(Nombre_Cliente).trim()) {
             return res.status(400).json({ error: 'Nombre_Cliente es requerido' });
         }
-        const cliente = await Cliente.create(req.db,req.body);
+        if (TipoCliente !== undefined && TipoCliente !== null && !TIPOS_CLIENTE_VALIDOS.includes(TipoCliente)) {
+            return res.status(400).json({ error: 'TipoCliente inválido. Solo se permite Fisica o Moral.' });
+        }
+
+        const payload = {
+            Nombre_Cliente: String(Nombre_Cliente).trim(),
+            Telefono,
+            Calle,
+            Numero,
+            Colonia,
+            Codigo_Postal,
+            Direccion,
+            TipoCliente: TipoCliente || 'Fisica',
+            Uuid_local: typeof Uuid_local === 'string' && Uuid_local.trim() ? Uuid_local.trim().slice(0, 36) : null
+        };
+
+        const cliente = await Cliente.create(req.db, payload);
         res.status(201).json(cliente);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
-/** Actualiza los datos o el estado (`Active`) de un cliente existente */
-const update = async (req,res) => {
+/** Actualiza los datos permitidos o el estado (`Active`) de un cliente (sin alterar Saldo_Actual) */
+const update = async (req, res, next) => {
     try {
-        const exist = await Cliente.findByPk(req.db,req.params.id);
-        if(!exist) return res.status(404).json({ error: 'Cliente no encontrado'});
+        const exist = await Cliente.findByPk(req.db, req.params.id);
+        if (!exist) return res.status(404).json({ error: 'Cliente no encontrado' });
 
-        const clienteUpdated = await Cliente.update(req.db, req.params.id, req.body);
+        const {
+            Nombre_Cliente,
+            Telefono,
+            Calle,
+            Numero,
+            Colonia,
+            Codigo_Postal,
+            Direccion,
+            TipoCliente,
+            Active
+        } = req.body || {};
+
+        if (Nombre_Cliente !== undefined && !String(Nombre_Cliente).trim()) {
+            return res.status(400).json({ error: 'Nombre_Cliente no puede estar vacío' });
+        }
+        if (TipoCliente !== undefined && TipoCliente !== null && !TIPOS_CLIENTE_VALIDOS.includes(TipoCliente)) {
+            return res.status(400).json({ error: 'TipoCliente inválido. Solo se permite Fisica o Moral.' });
+        }
+
+        const payload = {
+            Nombre_Cliente: Nombre_Cliente !== undefined ? String(Nombre_Cliente).trim() : undefined,
+            Telefono,
+            Calle,
+            Numero,
+            Colonia,
+            Codigo_Postal,
+            Direccion,
+            TipoCliente,
+            Active
+        };
+
+        const clienteUpdated = await Cliente.update(req.db, req.params.id, payload);
         res.json(clienteUpdated);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
-/** Elimina (o desactiva) un cliente por su ID */
-const remove = async (req,res) => {
+/** Desactiva lógicamente (`Active = FALSE`) un cliente por su ID */
+const remove = async (req, res, next) => {
     try {
-        const delated = await Cliente.remove(req.db,req.params.id);
-        if(!delated) return res.status(404).json({ error: 'Cliente no encontrado'});
-        res.json({message: 'Cliente desactivado correctamente'});
+        const deleted = await Cliente.remove(req.db, req.params.id);
+        if (!deleted) return res.status(404).json({ error: 'Cliente no encontrado' });
+        res.json({ message: 'Cliente desactivado correctamente' });
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
 /** Obtiene la lista detallada de clientes junto con el total de sus instalaciones y su última foto */
-const getClienteInstallationsList = async (req, res) => {
+const getClienteInstallationsList = async (req, res, next) => {
     try {
         const clientesDetallados = await Cliente.clientInstallationList(req.db);
         res.json(clientesDetallados);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        next(error);
     }
 };
 
-module.exports = { getAll, getById, create, update, remove, getClienteInstallationsList};
+module.exports = { getAll, getById, create, update, remove, getClienteInstallationsList };

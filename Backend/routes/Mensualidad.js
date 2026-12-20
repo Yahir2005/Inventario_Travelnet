@@ -1,6 +1,8 @@
-var express = require('express');
-var router = express.Router();
-var mensualidadController = require('../src/controller/mensualidadController');
+const express = require('express');
+const router = express.Router();
+const mensualidadController = require('../src/controller/mensualidadController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
@@ -9,12 +11,12 @@ var mensualidadController = require('../src/controller/mensualidadController');
  * Endpoints para consultar todas las mensualidades, filtrar por `instalacionId`,
  * cancelar un mes pagado guardando el motivo en bitácora, o editarlo.
  */
-router.get('/', mensualidadController.getAll);
-router.get('/instalacion/:instalacionId', mensualidadController.getByInstalacion);
-router.get('/:id', mensualidadController.getById);
-router.post('/cancelar', mensualidadController.cancelar);
-router.post('/', mensualidadController.create);
-router.put('/:id', mensualidadController.update);
-router.delete('/:id', mensualidadController.remove);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), mensualidadController.getAll);
+router.get('/instalacion/:instalacionId', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('instalacionId'), mensualidadController.getByInstalacion);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), mensualidadController.getById);
+router.post('/cancelar', requireRole('Administrador'), mensualidadController.cancelar);
+router.post('/', requireRole('Administrador'), mensualidadController.create);
+router.put('/:id', requireRole('Administrador'), validateIdParam('id'), mensualidadController.update);
+router.delete('/:id', requireRole('Administrador'), validateIdParam('id'), mensualidadController.remove);
 
 module.exports = router;

@@ -1,4 +1,5 @@
-import { Component, ElementRef, ViewChild, inject, OnInit, OnDestroy } from '@angular/core';
+import { Component, DestroyRef, ElementRef, ViewChild, inject, OnInit, OnDestroy, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -19,11 +20,17 @@ import { SyncService } from '../../../pago/services/sync.service';
   templateUrl: './insertar-imagen-instalacion.html',
   styleUrl: './insertar-imagen-instalacion.scss',
 })
-export class InsertarImagenInstalacion implements OnInit{
+export class InsertarImagenInstalacion implements OnInit, OnDestroy {
   private imagenInstalacionService = inject(ImagenInstalacionService);
   private syncService = inject(SyncService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
+  private destroyRef = inject(DestroyRef);
+
+  guardando = signal(false);
+  private nominatimAbortController: AbortController | null = null;
+  private readonly MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  private readonly ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
   // Variables para la cámara: @ViewChild conecta estas variables con las etiquetas <video> y <canvas> del HTML
   @ViewChild('videoElement') videoElement!: ElementRef<HTMLVideoElement>;
@@ -53,7 +60,9 @@ export class InsertarImagenInstalacion implements OnInit{
 
   /** Al abrir la pantalla, lee el ID de la instalación de la URL, identifica al técnico y precarga los logos */
   ngOnInit(): void {
-    this.route.queryParams.subscribe(params => {
+    this.route.queryParams.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(params => {
       if (params['instalacionId']) {
         this.imagen_instalacion.InstalacionId = Number(params['instalacionId']);
       }
@@ -62,9 +71,11 @@ export class InsertarImagenInstalacion implements OnInit{
     this.cargarLogos();
   }
 
-  /** Al salir de la pantalla, apaga la cámara para no gastar batería ni dejar el foco encendido */
+  /** Al salir de la pantalla, apaga la cámara y cancela consultas GPS/red pendientes */
   ngOnDestroy(): void {
     this.detenerCamara();
+    this.nominatimAbortController?.abort();
+    this.nominatimAbortController = null;
   }
 
   /** Precarga en memoria los logotipos de Fiberhome y TravelNet desde la carpeta assets */
@@ -79,16 +90,21 @@ export class InsertarImagenInstalacion implements OnInit{
   }
 
   /** Obtiene el nombre del técnico que inició sesión para estamparlo en la evidencia */
-  obtenerUsuarioActual(){
+  obtenerUsuarioActual() {
     const usuarioString = localStorage.getItem('usuario');
-    if(usuarioString){
-      const usuario = JSON.parse(usuarioString);
-      this.nombreIngeniero = usuario.Nombre || usuario.Usuario || 'Usuario';
+    if (usuarioString) {
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.nombreIngeniero = usuario.Nombre || usuario.Usuario || 'Usuario';
+      } catch {
+        this.nombreIngeniero = 'Usuario';
+      }
     }
   }
 
   /** Solicita permiso al navegador para abrir la cámara trasera ('environment') en alta definición */
   async iniciarCamara() {
+    this.detenerCamara();
     try {
       this.mediaStream = await navigator.mediaDevices.getUserMedia({ 
         video: { 
@@ -110,8 +126,14 @@ export class InsertarImagenInstalacion implements OnInit{
 
   /** Obtiene las coordenadas GPS del dispositivo y, si hay internet, consulta el nombre de la calle en OpenStreetMap */
   obtenerCoordenadasYDireccion() {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(async (position) => {
+    if (!navigator.geolocation) {
+      this.coordenadasObtenidas = false;
+      this.direccionFisica = 'Geolocalización no soportada';
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
         this.latitud = position.coords.latitude;
         this.longitud = position.coords.longitude;
         this.coordenadasObtenidas = true;
@@ -121,17 +143,32 @@ export class InsertarImagenInstalacion implements OnInit{
           return;
         }
 
-        // Usamos OpenStreetMap (gratis) para convertir las coordenadas en dirección
+        // Usamos OpenStreetMap (gratis) con AbortController para evitar fugas si el usuario sale antes
+        this.nominatimAbortController?.abort();
+        const controller = new AbortController();
+        this.nominatimAbortController = controller;
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+
         try {
           const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${this.latitud}&lon=${this.longitud}`;
-          const response = await fetch(url);
+          const response = await fetch(url, { signal: controller.signal });
           const data = await response.json();
-          this.direccionFisica = data.display_name || 'Dirección no encontrada';
-        } catch (error) {
+          this.direccionFisica = data.display_name || `GPS: ${this.latitud.toFixed(5)}, ${this.longitud.toFixed(5)}`;
+        } catch {
           this.direccionFisica = `GPS: ${this.latitud.toFixed(5)}, ${this.longitud.toFixed(5)}`;
+        } finally {
+          clearTimeout(timeoutId);
         }
-      });
-    }
+      },
+      (geoError) => {
+        console.warn('Error al obtener coordenadas GPS:', geoError);
+        this.coordenadasObtenidas = false;
+        this.direccionFisica = geoError.code === geoError.PERMISSION_DENIED
+          ? 'Ubicación no disponible (permiso GPS denegado)'
+          : 'Ubicación no disponible (sin señal o tiempo agotado)';
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
   }
 
   /** Congela el cuadro actual del video en un lienzo (<canvas>) y dibuja encima la ficha técnica de ingeniería */
@@ -189,7 +226,10 @@ export class InsertarImagenInstalacion implements OnInit{
 
       // Coordenadas (Abajo)
       context.fillText('Coordenadas', boxX + 10, boxY + 240);
-      context.fillText(`: ${this.latitud.toFixed(6)}°N, ${this.longitud.toFixed(6)}°W`, boxX + 100, boxY + 240);
+      const coordsTexto = this.coordenadasObtenidas
+        ? `: ${this.latitud.toFixed(6)}°N, ${this.longitud.toFixed(6)}°W`
+        : ': No disponible';
+      context.fillText(coordsTexto, boxX + 100, boxY + 240);
 
       // Ubicación (Con salto de línea automático para direcciones largas)
       context.fillText('Ubicación', boxX + 10, boxY + 190);
@@ -221,24 +261,31 @@ export class InsertarImagenInstalacion implements OnInit{
     ctx.fillText(line, x, y);
   }
 
-  /** Detiene todas las pistas de video activas de la cámara */
+  /** Detiene todas las pistas de video activas de la cámara y libera el elemento <video> */
   detenerCamara() {
     if (this.mediaStream) {
       this.mediaStream.getTracks().forEach(track => track.stop());
       this.mediaStream = null;
     }
+    if (this.videoElement?.nativeElement) {
+      this.videoElement.nativeElement.srcObject = null;
+    }
   }
 
   /** Guarda la fotografía en el servidor o la encola en IndexedDB si no hay internet o la instalación aún es temporal (< 0) */
   async saveImagen_Instalacion() {
+    if (this.guardando()) return;
+
     if (!this.imagen_instalacion.Ruta_Imagen) {
       alert('Por favor, captura una foto antes de guardar.');
       return;
     }
 
-    if (!this.imagen_instalacion.Uuid_local && typeof crypto !== 'undefined' && crypto.randomUUID) {
-      this.imagen_instalacion.Uuid_local = crypto.randomUUID();
+    if (!this.imagen_instalacion.Uuid_local) {
+      this.imagen_instalacion.Uuid_local = this.syncService.generarUuid('img');
     }
+
+    this.guardando.set(true);
 
     if (!this.syncService.estaEnLinea() || Number(this.imagen_instalacion.InstalacionId) < 0) {
       await this.guardarImagenOffline();
@@ -247,15 +294,17 @@ export class InsertarImagenInstalacion implements OnInit{
 
     this.imagenInstalacionService.postImagen_Instalacion(this.imagen_instalacion).subscribe({
       next: () => {
+        this.guardando.set(false);
         alert('Imagen guardada correctamente');
         this.router.navigate(['/cliente']);
       },
       error: async (err) => {
         console.error(err);
-        if (err.status === 0 || err.status >= 500) {
+        if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
           await this.guardarImagenOffline();
         } else {
-          alert('Error al guardar la imagen de instalación');
+          this.guardando.set(false);
+          alert(err?.error?.error || 'Error al guardar la imagen de instalación');
         }
       }
     });
@@ -265,9 +314,11 @@ export class InsertarImagenInstalacion implements OnInit{
   private async guardarImagenOffline(): Promise<void> {
     try {
       await this.syncService.encolarImagenOffline(this.imagen_instalacion);
+      this.guardando.set(false);
       alert('Sin conexión: Evidencia guardada localmente. Se sincronizará cuando vuelva la red.');
       this.router.navigate(['/cliente']);
     } catch (error) {
+      this.guardando.set(false);
       console.error('Error guardando imagen offline:', error);
       alert('Error al guardar la imagen localmente.');
     }
@@ -278,6 +329,18 @@ export class InsertarImagenInstalacion implements OnInit{
     const element = event.target as HTMLInputElement;
     const file = element.files?.[0];
     if (!file) return;
+
+    if (!this.ALLOWED_MIME_TYPES.includes(file.type)) {
+      alert('Formato no permitido. Selecciona una imagen JPEG, PNG o WEBP.');
+      element.value = '';
+      return;
+    }
+
+    if (file.size > this.MAX_IMAGE_BYTES) {
+      alert('La imagen excede el tamaño máximo permitido de 5 MB.');
+      element.value = '';
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (e: any) => {

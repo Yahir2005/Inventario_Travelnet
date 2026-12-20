@@ -1,7 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core'; 
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { filter, map, switchMap, tap } from 'rxjs';
 import { MensualidadService } from '../../services/mensualidad';
 
 /**
@@ -22,6 +24,7 @@ export class ActualizarMensualidad implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private mensualidadService = inject(MensualidadService);
+  private destroyRef = inject(DestroyRef);
 
   mensualidadId: number | null = null;
   
@@ -43,7 +46,7 @@ export class ActualizarMensualidad implements OnInit {
     { id: 12, nombre: 'Diciembre' }
   ];
 
-  estadosLista = ['Pendiente', 'Pagado', 'Vencido'];
+  estadosLista = ['Pendiente', 'Pagado', 'Vencido', 'Incompleto'];
 
   form = {
     InstalacionId: null as number | null,
@@ -51,26 +54,26 @@ export class ActualizarMensualidad implements OnInit {
     Anio: new Date().getFullYear(),
     Concepto: '',
     Monto: null as number | null,
+    Descuento: 0 as number | null,
     Estado: 'Pendiente',
     Active: true
   };
 
   /** Lee el ID de la mensualidad desde la URL al cargar la pantalla */
   ngOnInit(): void {
-    this.route.paramMap.subscribe(params => {
-      const id = params.get('id');
-      if (id) {
-        this.mensualidadId = Number(id);
-        this.cargarMensualidad(this.mensualidadId);
-      } else {
-        this.cargando.set(false); 
-      }
-    });
-  }
-
-  /** Consulta los datos actuales de la mensualidad en el backend */
-  cargarMensualidad(id: number) {
-    this.mensualidadService.getMensualidadPorId(id).subscribe({
+    this.route.paramMap.pipe(
+      map(params => Number(params.get('id'))),
+      tap(id => {
+        if (!Number.isInteger(id) || id <= 0) {
+          this.cargando.set(false);
+        } else {
+          this.mensualidadId = id;
+        }
+      }),
+      filter(id => Number.isInteger(id) && id > 0),
+      switchMap(id => this.mensualidadService.getMensualidadPorId(id)),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (data) => {
         this.form = {
           InstalacionId: data.InstalacionId ?? null,
@@ -78,10 +81,11 @@ export class ActualizarMensualidad implements OnInit {
           Anio: Number(data.Anio) || new Date().getFullYear(),
           Concepto: data.Concepto || '',
           Monto: data.Monto !== null && data.Monto !== undefined ? Number(data.Monto) : null,
+          Descuento: data.Descuento !== null && data.Descuento !== undefined ? Number(data.Descuento) : 0,
           Estado: data.Estado || 'Pendiente',
           Active: Boolean(data.Active)
         };
-        this.cargando.set(false); 
+        this.cargando.set(false);
       },
       error: (err) => {
         console.error('Error al cargar la mensualidad', err);
@@ -96,8 +100,14 @@ export class ActualizarMensualidad implements OnInit {
   guardarCambios() {
     if (!this.mensualidadId) return;
 
-    if (!this.form.Mes || !this.form.Anio || !this.form.Concepto.trim() || this.form.Monto === null || this.form.Monto < 0) {
-      alert('Completa todos los campos correctamente.');
+    if (!this.form.Mes || !this.form.Anio || !this.form.Concepto.trim() || this.form.Monto === null || this.form.Monto <= 0) {
+      alert('Completa todos los campos correctamente (el monto debe ser mayor a 0).');
+      return;
+    }
+
+    const descuentoVal = Number(this.form.Descuento) || 0;
+    if (descuentoVal < 0 || descuentoVal > Number(this.form.Monto)) {
+      alert('El descuento no puede ser negativo ni mayor que el monto de la mensualidad.');
       return;
     }
 
@@ -109,6 +119,7 @@ export class ActualizarMensualidad implements OnInit {
       Anio: Number(this.form.Anio),
       Concepto: this.form.Concepto.trim(),
       Monto: Number(this.form.Monto),
+      Descuento: descuentoVal,
       Estado: this.form.Estado,
       Active: this.form.Active
     };

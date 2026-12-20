@@ -88,7 +88,7 @@
                         <td>{{ cliente.Nombre_Cliente }}</td>
                         <td>
                             @if (cliente.Ubicacion_Maps) {
-                                <a [href]="cliente.Ubicacion_Maps" target="_blank" class="text-decoration-none fw-bold">Enlace</a>
+                                <a [href]="cliente.Ubicacion_Maps" target="_blank" rel="noopener noreferrer" class="text-decoration-none fw-bold">Enlace</a>
                             } @else {
                                 <span class="text-muted">Sin enlace</span>
                             }
@@ -182,7 +182,7 @@
                   </span>
                 </td>
                 <td>
-                  <a *ngIf="inst.Ubicacion_Maps" [href]="inst.Ubicacion_Maps" target="_blank" class="btn btn-sm btn-outline-info">Ver Mapa</a>
+                  <a *ngIf="inst.Ubicacion_Maps" [href]="inst.Ubicacion_Maps" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-info">Ver Mapa</a>
                   <span *ngIf="!inst.Ubicacion_Maps" class="text-muted small">Sin enlace</span>
                 </td>
                 <td>

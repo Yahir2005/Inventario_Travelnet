@@ -38,8 +38,10 @@ const BASE_SELECT = `
         u.Email,
         u.Telefono,
         u.Active,
-        u.accesos_count,
-        u.ultimo_acceso
+        u.Accesos_Count,
+        u.Accesos_Count AS accesos_count,
+        u.Ultimo_Acceso,
+        u.Ultimo_Acceso AS ultimo_acceso
     FROM Usuario u
     INNER JOIN Rol r ON u.RolId = r.RolId
 `;
@@ -57,7 +59,9 @@ const RESTRICTED_SELECT = `
         NULL AS Email,
         NULL AS Telefono,
         u.Active,
-        NULL AS accesos_count,
+        0 AS Accesos_Count,
+        0 AS accesos_count,
+        NULL AS Ultimo_Acceso,
         NULL AS ultimo_acceso
     FROM Usuario u
     INNER JOIN Rol r ON u.RolId = r.RolId
@@ -134,7 +138,7 @@ const Usuario = {
     },
 
     /**
-     * Crea un nuevo usuario encriptando su contraseña con `bcrypt.hashSync`.
+     * Crea un nuevo usuario encriptando su contraseña con `bcrypt.hash`.
      */
     create: async (db, data) => {
         const { Nombre, Usuario: nombreUsuario, Password, Email, Telefono } = data;
@@ -143,7 +147,7 @@ const Usuario = {
             throw new Error('RolId (o Rol/Ocupacion) es obligatorio para crear un usuario.');
         }
 
-        const passwordHash = bcrypt.hashSync(Password, SALT_ROUNDS);
+        const passwordHash = await bcrypt.hash(Password, SALT_ROUNDS);
         const result = await db.query(
             'INSERT INTO Usuario (RolId, Nombre, Usuario, Password, Email, Telefono) VALUES (?, ?, ?, ?, ?, ?)',
             [rolId, Nombre, nombreUsuario, passwordHash, Email || null, Telefono || null]
@@ -182,7 +186,7 @@ const Usuario = {
 
         if (data.Password) {
             sets.push('Password = ?');
-            params.push(bcrypt.hashSync(data.Password, SALT_ROUNDS));
+            params.push(await bcrypt.hash(data.Password, SALT_ROUNDS));
         }
 
         if (sets.length > 0) {
@@ -223,8 +227,10 @@ const Usuario = {
                 u.Email,
                 u.Telefono,
                 u.Active,
-                u.accesos_count,
-                u.ultimo_acceso,
+                u.Accesos_Count,
+                u.Accesos_Count AS accesos_count,
+                u.Ultimo_Acceso,
+                u.Ultimo_Acceso AS ultimo_acceso,
                 u.Password
             FROM Usuario u
             INNER JOIN Rol r ON u.RolId = r.RolId
@@ -238,17 +244,19 @@ const Usuario = {
 
         const user = rows[0];
 
-        if (!bcrypt.compareSync(Password || '', user.Password)) {
+        if (!(await bcrypt.compare(Password || '', user.Password))) {
             return null;
         }
 
         try {
             await db.query(
-                'UPDATE Usuario SET accesos_count = COALESCE(accesos_count, 0) + 1, ultimo_acceso = NOW() WHERE UsuarioId = ?',
+                'UPDATE Usuario SET Accesos_Count = COALESCE(Accesos_Count, 0) + 1, Ultimo_Acceso = NOW() WHERE UsuarioId = ?',
                 [user.UsuarioId]
             );
-            user.accesos_count = (user.accesos_count || 0) + 1;
-            user.ultimo_acceso = new Date();
+            user.Accesos_Count = (user.Accesos_Count || user.accesos_count || 0) + 1;
+            user.accesos_count = user.Accesos_Count;
+            user.Ultimo_Acceso = new Date();
+            user.ultimo_acceso = user.Ultimo_Acceso;
         } catch (_) {
             // Ignorar si el usuario de login tiene permisos de solo lectura (SELECT)
         }

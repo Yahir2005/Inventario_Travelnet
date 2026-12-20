@@ -24,18 +24,40 @@ export class InsertarTorre {
 
   esAdmin = false;
   guardando = signal(false);
+  cargandoGps = false;
 
   form = {
     Nombre: '',
-    Ubicacion: ''
+    Ubicacion: '',
+    Latitud: null as number | null,
+    Longitud: null as number | null
   };
 
   constructor() {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
       const usuario = JSON.parse(usuarioString);
-      this.esAdmin = usuario.Ocupacion === 'Administrador';
+      this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
     }
+  }
+
+  capturarGps() {
+    if (!navigator.geolocation) {
+      alert('La geolocalización no es soportada por este navegador.');
+      return;
+    }
+    this.cargandoGps = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.form.Latitud = Number(pos.coords.latitude.toFixed(8));
+        this.form.Longitud = Number(pos.coords.longitude.toFixed(8));
+        this.cargandoGps = false;
+      },
+      () => {
+        alert('No se pudo obtener la ubicación GPS.');
+        this.cargandoGps = false;
+      }
+    );
   }
 
   /** Valida que el nombre sea válido y guarda la nueva torre en el backend */
@@ -52,7 +74,9 @@ export class InsertarTorre {
     this.guardando.set(true);
     this.torreService.crearTorre({
       Nombre: this.form.Nombre.trim(),
-      Ubicacion: this.form.Ubicacion.trim()
+      Ubicacion: this.form.Ubicacion.trim(),
+      Latitud: this.form.Latitud,
+      Longitud: this.form.Longitud
     }).subscribe({
       next: () => {
         this.guardando.set(false);

@@ -22,6 +22,7 @@ credenciales.txt
 contraseñas.txt
 PLAN_REMEDIACION.txt
 PLAN_INSERTS_HASH.txt
+PLAN_INSERTS_HASH.txtm
 
 # Angular CLI and build artefacts
 /.angular-cli.json
@@ -34,3 +35,6 @@ PLAN_INSERTS_HASH.txt
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+CLIENTES 31 DE OCTUBRE 2026.xlsx.csv
+ips_clientes.sql

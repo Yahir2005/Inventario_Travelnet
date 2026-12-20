@@ -16,11 +16,11 @@ const Infraestructura = {
     findAll: async (db, tipo = null) => {
         if (tipo) {
             return await db.query(
-                'SELECT InfraestructuraId, Tipo, Nombre, Ubicacion FROM Infraestructura WHERE Tipo = ?',
+                'SELECT InfraestructuraId, Tipo, Nombre, Ubicacion, Latitud, Longitud, Active FROM Infraestructura WHERE Tipo = ?',
                 [tipo]
             );
         }
-        return await db.query('SELECT InfraestructuraId, Tipo, Nombre, Ubicacion FROM Infraestructura');
+        return await db.query('SELECT InfraestructuraId, Tipo, Nombre, Ubicacion, Latitud, Longitud, Active FROM Infraestructura');
     },
 
     /**
@@ -28,7 +28,7 @@ const Infraestructura = {
      */
     findByPk: async (db, id) => {
         const rows = await db.query(
-            'SELECT InfraestructuraId, Tipo, Nombre, Ubicacion FROM Infraestructura WHERE InfraestructuraId = ?',
+            'SELECT InfraestructuraId, Tipo, Nombre, Ubicacion, Latitud, Longitud, Active FROM Infraestructura WHERE InfraestructuraId = ?',
             [id]
         );
         return rows[0];
@@ -38,24 +38,26 @@ const Infraestructura = {
      * Registra una nueva OLT o Torre en la tabla `Infraestructura`.
      */
     create: async (db, data) => {
-        const { Tipo, Nombre, Ubicacion } = data;
+        const { Tipo, Nombre, Ubicacion, Latitud, Longitud, Active } = data;
         const result = await db.query(
-            'INSERT INTO Infraestructura (Tipo, Nombre, Ubicacion) VALUES (?, ?, ?)',
-            [Tipo, Nombre, Ubicacion || null]
+            'INSERT INTO Infraestructura (Tipo, Nombre, Ubicacion, Latitud, Longitud, Active) VALUES (?, ?, ?, ?, ?, ?)',
+            [
+                Tipo,
+                Nombre,
+                Ubicacion || null,
+                Latitud !== undefined && Latitud !== '' ? Latitud : null,
+                Longitud !== undefined && Longitud !== '' ? Longitud : null,
+                Active !== undefined ? (Active ? 1 : 0) : 1
+            ]
         );
-        return {
-            InfraestructuraId: Number(result.insertId),
-            Tipo,
-            Nombre,
-            Ubicacion: Ubicacion || null
-        };
+        return await Infraestructura.findByPk(db, Number(result.insertId));
     },
 
     /**
      * Actualiza el tipo, nombre o ubicación de un elemento de infraestructura.
      */
     update: async (db, id, data) => {
-        const { Tipo, Nombre, Ubicacion } = data;
+        const { Tipo, Nombre, Ubicacion, Latitud, Longitud, Active } = data;
         const sets = [];
         const params = [];
 
@@ -71,6 +73,18 @@ const Infraestructura = {
             sets.push('Ubicacion = ?');
             params.push(Ubicacion);
         }
+        if (Latitud !== undefined) {
+            sets.push('Latitud = ?');
+            params.push(Latitud !== '' ? Latitud : null);
+        }
+        if (Longitud !== undefined) {
+            sets.push('Longitud = ?');
+            params.push(Longitud !== '' ? Longitud : null);
+        }
+        if (Active !== undefined) {
+            sets.push('Active = ?');
+            params.push(Active ? 1 : 0);
+        }
 
         if (sets.length > 0) {
             params.push(id);
@@ -81,10 +95,10 @@ const Infraestructura = {
     },
 
     /**
-     * Elimina un registro de infraestructura por su ID.
+     * Desactiva lógicamente o elimina un registro de infraestructura por su ID.
      */
     remove: async (db, id) => {
-        const result = await db.query('DELETE FROM Infraestructura WHERE InfraestructuraId = ?', [id]);
+        const result = await db.query('UPDATE Infraestructura SET Active = FALSE WHERE InfraestructuraId = ?', [id]);
         return result.affectedRows > 0;
     }
 };

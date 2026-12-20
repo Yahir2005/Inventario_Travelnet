@@ -35,12 +35,13 @@
         </div>
         
         <div class="mb-4">
-            <label class="form-label fw-bold">Ocupación (Rol)</label>
+            <label class="form-label fw-bold">Rol del Usuario</label>
             <select class="form-select" name="ocupacion" [(ngModel)]="usuarioForm.Ocupacion" required>
                 <option value="" disabled>Selecciona el rol del usuario</option>
                 <option value="Administrador">Administrador</option>
                 <option value="Instalador">Instalador</option>
                 <option value="Mostrador">Mostrador</option>
+                <option value="Cliente">Cliente</option>
             </select>
         </div>
 

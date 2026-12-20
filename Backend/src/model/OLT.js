@@ -16,7 +16,7 @@ const OLT = {
      */
     findAll: async (db) => {
         const rows = await db.query(
-            `SELECT InfraestructuraId, InfraestructuraId AS OLTId, Tipo, Nombre, Ubicacion
+            `SELECT InfraestructuraId, InfraestructuraId AS OLTId, Tipo, Nombre, Ubicacion, Latitud, Longitud, Active
              FROM Infraestructura
              WHERE Tipo = 'OLT'`
         );
@@ -28,7 +28,7 @@ const OLT = {
      */
     findByPk: async (db, id) => {
         const rows = await db.query(
-            `SELECT InfraestructuraId, InfraestructuraId AS OLTId, Tipo, Nombre, Ubicacion
+            `SELECT InfraestructuraId, InfraestructuraId AS OLTId, Tipo, Nombre, Ubicacion, Latitud, Longitud, Active
              FROM Infraestructura
              WHERE InfraestructuraId = ? AND Tipo = 'OLT'`,
             [id]
@@ -40,45 +40,51 @@ const OLT = {
      * Inserta una nueva OLT en la tabla `Infraestructura` fijando `Tipo = 'OLT'`.
      */
     create: async (db, data) => {
-        const { Nombre, Ubicacion } = data;
+        const { Nombre, Ubicacion, Latitud, Longitud, Active } = data;
         const result = await db.query(
-            `INSERT INTO Infraestructura (Tipo, Nombre, Ubicacion) VALUES ('OLT', ?, ?)`,
-            [Nombre, Ubicacion || null]
+            `INSERT INTO Infraestructura (Tipo, Nombre, Ubicacion, Latitud, Longitud, Active) VALUES ('OLT', ?, ?, ?, ?, ?)`,
+            [
+                Nombre,
+                Ubicacion || null,
+                Latitud !== undefined && Latitud !== '' ? Latitud : null,
+                Longitud !== undefined && Longitud !== '' ? Longitud : null,
+                Active !== undefined ? (Active ? 1 : 0) : 1
+            ]
         );
         const insertId = Number(result.insertId);
-        return {
-            InfraestructuraId: insertId,
-            OLTId: insertId,
-            Tipo: 'OLT',
-            Nombre,
-            Ubicacion: Ubicacion || null
-        };
+        return await OLT.findByPk(db, insertId);
     },
 
     /**
      * Actualiza el nombre o la ubicación de una OLT existente.
      */
     update: async (db, id, data) => {
-        const { Nombre, Ubicacion } = data;
-        await db.query(
-            `UPDATE Infraestructura SET Nombre = ?, Ubicacion = ? WHERE InfraestructuraId = ? AND Tipo = 'OLT'`,
-            [Nombre, Ubicacion || null, id]
-        );
-        return {
-            InfraestructuraId: Number(id),
-            OLTId: Number(id),
-            Tipo: 'OLT',
-            Nombre,
-            Ubicacion: Ubicacion || null
-        };
+        const { Nombre, Ubicacion, Latitud, Longitud, Active } = data;
+        const sets = [];
+        const params = [];
+
+        if (Nombre !== undefined) { sets.push('Nombre = ?'); params.push(Nombre); }
+        if (Ubicacion !== undefined) { sets.push('Ubicacion = ?'); params.push(Ubicacion); }
+        if (Latitud !== undefined) { sets.push('Latitud = ?'); params.push(Latitud !== '' ? Latitud : null); }
+        if (Longitud !== undefined) { sets.push('Longitud = ?'); params.push(Longitud !== '' ? Longitud : null); }
+        if (Active !== undefined) { sets.push('Active = ?'); params.push(Active ? 1 : 0); }
+
+        if (sets.length > 0) {
+            params.push(id);
+            await db.query(
+                `UPDATE Infraestructura SET ${sets.join(', ')} WHERE InfraestructuraId = ? AND Tipo = 'OLT'`,
+                params
+            );
+        }
+        return await OLT.findByPk(db, id);
     },
 
     /**
-     * Elimina una OLT de la tabla `Infraestructura`.
+     * Desactiva o elimina una OLT de la tabla `Infraestructura`.
      */
     remove: async (db, id) => {
         const result = await db.query(
-            `DELETE FROM Infraestructura WHERE InfraestructuraId = ? AND Tipo = 'OLT'`,
+            `UPDATE Infraestructura SET Active = FALSE WHERE InfraestructuraId = ? AND Tipo = 'OLT'`,
             [id]
         );
         return result.affectedRows > 0;

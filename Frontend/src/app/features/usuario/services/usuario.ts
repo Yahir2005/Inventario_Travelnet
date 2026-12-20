@@ -45,7 +45,8 @@ export class UsuarioService{
         this.cerrarSesionLocal();
         return false;
       }
-      const base64 = partes[1].replace(/-/g, '+').replace(/_/g, '/');
+      const base64Url = partes[1].replace(/-/g, '+').replace(/_/g, '/');
+      const base64 = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
       const payload = JSON.parse(atob(base64));
       if (payload.exp && payload.exp * 1000 <= Date.now()) {
         this.cerrarSesionLocal();

@@ -1,5 +1,6 @@
-import { Component, OnInit, inject } from '@angular/core';
-import { Router,ActivatedRoute, RouterModule } from '@angular/router';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { ClienteService } from '../../../cliente/services/cliente';
@@ -29,11 +30,22 @@ export class InsertarInstalacionComponent implements OnInit{
   private syncService = inject(SyncService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
+
+  guardando = signal(false);
 
   clientes: any[] =[];
   olts: any[] = [];
   torres: any[] = [];
   localidades: any[] = [];
+  planesCatalogo: any[] = [];
+  modalidadesDisponibles: { Modalidad: string; TarifaId: number | null; Precio: number | null }[] = [];
+
+  readonly modalidadesBase = [
+    'Mensual', 'Bimestral', 'Trimestral', 'Cuatrimestral',
+    'Quinquemestral', 'Semestral', 'Heptamestral', 'Octomestral',
+    'Nonamestral', 'Decamestral', 'Oncemestral', 'Anual'
+  ];
 
   esClientePreasignado: boolean = false;
   terminoBusquedaCliente: string = '';
@@ -46,6 +58,9 @@ export class InsertarInstalacionComponent implements OnInit{
     InfraestructuraId: null as number | null,
     OLTId: null as number | null,
     TorreId: null as number | null,
+    Latitud: null as number | null,
+    Longitud: null as number | null,
+    Url_Maps: '',
     Ubicacion_Maps: '',
     Nombre_Wifi: '',
     Password_Wifi: '',
@@ -65,11 +80,14 @@ export class InsertarInstalacionComponent implements OnInit{
     this.cargarOlts();
     this.cargarTorre();
     this.cargarLocalidades();
+    this.cargarPlanes();
     this.obtenerClienteDeUrl();
   }
 
-obtenerClienteDeUrl() {
-    this.route.queryParams.subscribe(params => {
+  obtenerClienteDeUrl() {
+    this.route.queryParams.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(params => {
       if (params['clienteId']) {
         this.instalacion.ClienteId = Number(params['clienteId']);
         this.esClientePreasignado = true;
@@ -79,13 +97,15 @@ obtenerClienteDeUrl() {
     });
   }
 
-
-
-  obtenerUsuarioActual(){
+  obtenerUsuarioActual() {
     const usuarioString = localStorage.getItem('usuario');
-    if(usuarioString){
-      const usuario = JSON.parse(usuarioString);
-      this.instalacion.UsuarioId = usuario.UsuarioId;
+    if (usuarioString) {
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.instalacion.UsuarioId = usuario.UsuarioId ?? null;
+      } catch {
+        this.instalacion.UsuarioId = null;
+      }
     }
   }
 
@@ -117,15 +137,84 @@ obtenerClienteDeUrl() {
     this.instalacionService.getLocalidades().subscribe(res => this.localidades = res);
   }
 
+  cargarPlanes() {
+    this.instalacionService.getPlanes().subscribe({
+      next: (res) => {
+        const activos = (res || []).filter((p: any) => p.Active !== false && p.Active !== 0);
+        this.planesCatalogo = activos.length > 0 ? activos : this.obtenerPlanesPorDefecto();
+        if (!this.planesCatalogo.some((p: any) => p.Nombre === this.instalacion.Plan) && this.planesCatalogo.length > 0) {
+          this.instalacion.Plan = this.planesCatalogo[0].Nombre;
+        }
+        this.onPlanChange();
+      },
+      error: () => {
+        this.planesCatalogo = this.obtenerPlanesPorDefecto();
+        this.onPlanChange();
+      }
+    });
+  }
+
+  private obtenerPlanesPorDefecto() {
+    return [
+      { PlanId: 1, Nombre: '20 MEGAS', Velocidad_Mbps: 20, Tarifas: [{ TarifaId: 1, Modalidad: 'Mensual', Precio: 300 }, { TarifaId: 2, Modalidad: 'Anual', Precio: 3000 }] },
+      { PlanId: 2, Nombre: '40 MEGAS', Velocidad_Mbps: 40, Tarifas: [{ TarifaId: 3, Modalidad: 'Mensual', Precio: 500 }, { TarifaId: 4, Modalidad: 'Anual', Precio: 5000 }] },
+      { PlanId: 3, Nombre: '60 MEGAS', Velocidad_Mbps: 60, Tarifas: [{ TarifaId: 5, Modalidad: 'Mensual', Precio: 700 }, { TarifaId: 6, Modalidad: 'Anual', Precio: 7000 }] },
+      { PlanId: 4, Nombre: '80 MEGAS', Velocidad_Mbps: 80, Tarifas: [{ TarifaId: 7, Modalidad: 'Mensual', Precio: 900 }, { TarifaId: 8, Modalidad: 'Anual', Precio: 9000 }] },
+      { PlanId: 5, Nombre: '100 MEGAS', Velocidad_Mbps: 100, Tarifas: [{ TarifaId: 9, Modalidad: 'Mensual', Precio: 1200 }, { TarifaId: 10, Modalidad: 'Anual', Precio: 12000 }] }
+    ];
+  }
+
+  onPlanChange() {
+    const planObj = this.planesCatalogo.find((p: any) => p.Nombre === this.instalacion.Plan);
+    const tarifasActivas = (planObj?.Tarifas || []).filter((t: any) => t.Active !== false && t.Active !== 0);
+
+    if (tarifasActivas.length > 0) {
+      this.modalidadesDisponibles = tarifasActivas.map((t: any) => ({
+        Modalidad: t.Modalidad || t.Nombre_Modalidad,
+        TarifaId: t.TarifaId ?? null,
+        Precio: Number(t.Precio) || null
+      }));
+    } else {
+      this.modalidadesDisponibles = this.modalidadesBase.map(m => ({ Modalidad: m, TarifaId: null, Precio: null }));
+    }
+
+    if (!this.modalidadesDisponibles.some(m => m.Modalidad === this.instalacion.Modalidad_Servicio)) {
+      this.instalacion.Modalidad_Servicio = this.modalidadesDisponibles[0]?.Modalidad || 'Mensual';
+    }
+    this.onModalidadChange();
+  }
+
+  onModalidadChange() {
+    const modObj = this.modalidadesDisponibles.find(m => m.Modalidad === this.instalacion.Modalidad_Servicio);
+    this.instalacion.TarifaId = modObj?.TarifaId ?? null;
+  }
+
+  private sincronizarCoordenadasDesdeUrl(url: string) {
+    if (!url) return;
+    const match = String(url).match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+    if (match) {
+      this.instalacion.Latitud = parseFloat(match[1]);
+      this.instalacion.Longitud = parseFloat(match[2]);
+    }
+  }
+
+  onUrlMapsChange() {
+    this.instalacion.Url_Maps = this.instalacion.Ubicacion_Maps;
+    this.sincronizarCoordenadasDesdeUrl(this.instalacion.Ubicacion_Maps);
+  }
+
   obtenerUbicacion(){
     this.cargandoUbicacion = true; 
     if(navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          const lat = position.coords.latitude;
-          const lng = position.coords.longitude;
+          const lat = Number(position.coords.latitude.toFixed(8));
+          const lng = Number(position.coords.longitude.toFixed(8));
 
+          this.instalacion.Latitud = lat;
+          this.instalacion.Longitud = lng;
           this.instalacion.Ubicacion_Maps = `https://maps.google.com?q=${lat},${lng}`;
+          this.instalacion.Url_Maps = this.instalacion.Ubicacion_Maps;
           this.ubicacionObtenida = true;
           this.cargandoUbicacion = false;
         },
@@ -141,23 +230,30 @@ obtenerClienteDeUrl() {
     }
   }
 
-  async guardarInstalacion(){
-    if(this.instalacion.Tipo === 'Fibra'){
+  async guardarInstalacion() {
+    if (this.guardando()) return;
+
+    if (this.instalacion.Tipo === 'Fibra') {
       this.instalacion.TorreId = null;
       this.instalacion.InfraestructuraId = this.instalacion.OLTId ? Number(this.instalacion.OLTId) : null;
-    }else if (this.instalacion.Tipo === 'Antena'){
+    } else if (this.instalacion.Tipo === 'Antena') {
       this.instalacion.OLTId = null;
       this.instalacion.InfraestructuraId = this.instalacion.TorreId ? Number(this.instalacion.TorreId) : null;
     }
 
-    if (!this.instalacion.Uuid_local && typeof crypto !== 'undefined' && crypto.randomUUID) {
-      this.instalacion.Uuid_local = crypto.randomUUID();
+    this.onModalidadChange();
+    this.onUrlMapsChange();
+
+    if (!this.instalacion.Uuid_local) {
+      this.instalacion.Uuid_local = this.syncService.generarUuid('inst');
     }
 
-    if(!this.instalacion.Ubicacion_Maps){
+    if (!this.instalacion.Ubicacion_Maps) {
       alert('Debes obtener la ubicación del dispositivo antes de guardar.');
-      return;     
+      return;
     }
+
+    this.guardando.set(true);
 
     if (!this.syncService.estaEnLinea() || Number(this.instalacion.ClienteId) < 0) {
       await this.guardarInstalacionOffline();
@@ -166,6 +262,7 @@ obtenerClienteDeUrl() {
 
     this.instalacionService.crearInstalacion(this.instalacion).subscribe({
       next: (res: any) => {
+        this.guardando.set(false);
         alert('Instalación guardada exitosamente');
         if (res && res.InstalacionId) {
           const agregarImagen = confirm('¿Deseas agregar una imagen de instalación para este cliente?');
@@ -180,10 +277,11 @@ obtenerClienteDeUrl() {
       },
       error: async (err) => {
         console.error(err);
-        if (err.status === 0 || err.status >= 500) {
+        if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
           await this.guardarInstalacionOffline();
         } else {
-          alert('Error al guardar la instalación');
+          this.guardando.set(false);
+          alert(err?.error?.error || 'Error al guardar la instalación');
         }
       }
     });
@@ -197,6 +295,7 @@ obtenerClienteDeUrl() {
         olts: this.olts,
         torres: this.torres
       });
+      this.guardando.set(false);
       alert('Sin conexión: Instalación guardada localmente. Se sincronizará cuando vuelva la red.');
       const agregarImagen = confirm('¿Deseas agregar una imagen de instalación para este cliente?');
       if (agregarImagen) {
@@ -207,6 +306,7 @@ obtenerClienteDeUrl() {
       }
       this.router.navigate(['/cliente']);
     } catch (error) {
+      this.guardando.set(false);
       console.error('Error guardando instalación offline:', error);
       alert('Error al guardar la instalación localmente.');
     }

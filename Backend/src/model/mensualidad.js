@@ -57,7 +57,7 @@ const Mensualidad = {
      */
     findAll: async (db) => {
         const rows = await db.query(
-            'SELECT MensualidadId, InstalacionId, Mes, Anio, Concepto, Monto, Active, Estado FROM Mensualidad'
+            'SELECT MensualidadId, InstalacionId, Mes, Anio, Concepto, Monto, Descuento, Active, Estado FROM Mensualidad'
         );
         return rows;
     },
@@ -67,7 +67,7 @@ const Mensualidad = {
      */
     findByPk: async (db, id) => {
         const rows = await db.query(
-            'SELECT MensualidadId, InstalacionId, Mes, Anio, Concepto, Monto, Active, Estado FROM Mensualidad WHERE MensualidadId = ?',
+            'SELECT MensualidadId, InstalacionId, Mes, Anio, Concepto, Monto, Descuento, Active, Estado FROM Mensualidad WHERE MensualidadId = ?',
             [id]
         );
         return rows[0];
@@ -88,6 +88,7 @@ const Mensualidad = {
                     m.Anio,
                     m.Concepto,
                     m.Monto,
+                    m.Descuento,
                     m.Active,
                     m.Estado,
                     pd.DetalleId,
@@ -123,6 +124,7 @@ const Mensualidad = {
                         m.Anio,
                         m.Concepto,
                         m.Monto,
+                        m.Descuento,
                         m.Active,
                         m.Estado,
                         pd.DetalleId,
@@ -153,10 +155,10 @@ const Mensualidad = {
      * Crea un nuevo registro de mensualidad para una instalación.
      */
     create: async (db, data) => {
-        const { InstalacionId, Mes, Anio, Concepto, Monto, Estado } = data;
+        const { InstalacionId, Mes, Anio, Concepto, Monto, Descuento, Estado } = data;
         const result = await db.query(
-            'INSERT INTO Mensualidad (InstalacionId, Mes, Anio, Concepto, Monto, Active, Estado) VALUES (?, ?, ?, ?, ?, TRUE, ?)',
-            [InstalacionId, Mes, Anio, Concepto, Monto, Estado || 'Pendiente']
+            'INSERT INTO Mensualidad (InstalacionId, Mes, Anio, Concepto, Monto, Descuento, Active, Estado) VALUES (?, ?, ?, ?, ?, ?, TRUE, ?)',
+            [InstalacionId, Mes, Anio, Concepto, Monto, Descuento || 0.00, Estado || 'Pendiente']
         );
         return await Mensualidad.findByPk(db, Number(result.insertId));
     },
@@ -165,7 +167,7 @@ const Mensualidad = {
      * Actualiza los campos de una mensualidad existente.
      */
     update: async (db, id, data) => {
-        const { InstalacionId, Mes, Anio, Concepto, Monto, Active, Estado } = data;
+        const { InstalacionId, Mes, Anio, Concepto, Monto, Descuento, Active, Estado } = data;
         const sets = [];
         const params = [];
 
@@ -189,6 +191,10 @@ const Mensualidad = {
             sets.push('Monto = ?');
             params.push(Monto);
         }
+        if (Descuento !== undefined) {
+            sets.push('Descuento = ?');
+            params.push(Number(Descuento));
+        }
         if (Active !== undefined) {
             sets.push('Active = ?');
             params.push(Active ? 1 : 0);
@@ -209,80 +215,118 @@ const Mensualidad = {
     },
 
     /**
-     * Cancela una mensualidad pagada:
-     * 1. Marca la mensualidad como inactiva (`Active = FALSE`) y con estado `'Vencido'`.
-     * 2. Si tiene un pago asociado, cambia `Estado_Pago = 'Cancelado'`.
-     * 3. Registra quién y por qué se canceló en la tabla `Cancelacion_Pago`.
+     * Cancela una mensualidad pagada dentro de una Transacción SQL dedicada:
+     * 1. Si el pago asociado ya pertenece a un Corte de Caja (`Corte_Pago`), rechaza con `409 Conflict`.
+     * 2. Marca la mensualidad como inactiva (`Active = FALSE`) y con estado `'Vencido'`.
+     * 3. Solo marca `Pago.Estado_Pago = 'Cancelado'` si no quedan otras mensualidades activas en ese recibo.
+     * 4. Registra quién y por qué se canceló en `Cancelacion_Pago`.
      */
     cancelar: async (db, mensualidadId, motivo, extra = {}) => {
-        await db.query(
-            'UPDATE Mensualidad SET Active = FALSE, Estado = ? WHERE MensualidadId = ?',
-            ['Vencido', mensualidadId]
-        );
+        const conn = await db.getConnection();
+        try {
+            await conn.beginTransaction();
 
-        let pagoId = extra.PagoId || null;
-        if (!pagoId) {
-            const pdRows = await db.query(
-                'SELECT PagoId FROM Pago_Detalle WHERE MensualidadId = ? ORDER BY DetalleId DESC LIMIT 1',
-                [mensualidadId]
-            );
-            if (pdRows.length > 0) {
-                pagoId = pdRows[0].PagoId;
-            }
-        }
-
-        let cancelacionId = null;
-        if (pagoId) {
-            try {
-                await db.query(
-                    'UPDATE Pago SET Estado_Pago = ? WHERE PagoId = ?',
-                    ['Cancelado', pagoId]
+            let pagoId = extra.PagoId || null;
+            if (!pagoId) {
+                const pdRows = await conn.query(
+                    'SELECT PagoId FROM Pago_Detalle WHERE MensualidadId = ? ORDER BY DetalleId DESC LIMIT 1',
+                    [mensualidadId]
                 );
-            } catch (err) {
-                if (!isTableAccessDenied(err)) throw err;
-            }
-
-            let usuarioId = extra.UsuarioId || null;
-            if (!usuarioId) {
-                const pagoRows = await db.query('SELECT UsuarioId FROM Pago WHERE PagoId = ?', [pagoId]);
-                usuarioId = pagoRows[0]?.UsuarioId || 1;
-            }
-
-            const motivoId = await resolveMotivoId(db, extra.MotivoId, motivo);
-            const observaciones = extra.Observaciones !== undefined ? extra.Observaciones : motivo;
-
-            const existingCancelacion = await db.query(
-                'SELECT CancelacionId FROM Cancelacion_Pago WHERE PagoId = ? LIMIT 1',
-                [pagoId]
-            );
-            if (existingCancelacion.length > 0) {
-                cancelacionId = Number(existingCancelacion[0].CancelacionId);
-                try {
-                    await db.query(
-                        `UPDATE Cancelacion_Pago
-                         SET UsuarioId = ?, MotivoId = ?, Observaciones = ?, Fecha_Cancelacion = CURRENT_TIMESTAMP
-                         WHERE CancelacionId = ?`,
-                        [usuarioId, motivoId, observaciones || null, cancelacionId]
-                    );
-                } catch (err) {
-                    if (!isTableAccessDenied(err)) throw err;
+                if (pdRows.length > 0) {
+                    pagoId = pdRows[0].PagoId;
                 }
-            } else {
-                const result = await db.query(
-                    'INSERT INTO Cancelacion_Pago (PagoId, UsuarioId, MotivoId, Observaciones) VALUES (?, ?, ?, ?)',
-                    [pagoId, usuarioId, motivoId, observaciones || null]
-                );
-                cancelacionId = Number(result.insertId);
             }
-        }
 
-        return {
-            CancelacionId: cancelacionId,
-            PagoMesCanceladoId: cancelacionId,
-            PagoId: pagoId,
-            MensualidadId: Number(mensualidadId),
-            Motivo: motivo
-        };
+            if (pagoId) {
+                const enCorte = await conn.query(
+                    'SELECT CorteId FROM Corte_Pago WHERE PagoId = ? LIMIT 1',
+                    [pagoId]
+                );
+                if (enCorte.length > 0) {
+                    const err = new Error('No se puede cancelar una mensualidad cuyo pago ya pertenece a un Corte de Caja.');
+                    err.status = 409;
+                    throw err;
+                }
+            }
+
+            await conn.query(
+                'UPDATE Mensualidad SET Active = FALSE, Estado = ? WHERE MensualidadId = ?',
+                ['Vencido', mensualidadId]
+            );
+
+            let cancelacionId = null;
+            if (pagoId) {
+                const restantesRows = await conn.query(
+                    `SELECT COUNT(*) AS restantes
+                     FROM Pago_Detalle pd
+                     INNER JOIN Mensualidad m ON m.MensualidadId = pd.MensualidadId
+                     WHERE pd.PagoId = ?
+                       AND m.MensualidadId <> ?
+                       AND m.Active = TRUE`,
+                    [pagoId, mensualidadId]
+                );
+                const restantes = Number(restantesRows[0]?.restantes || 0);
+
+                if (restantes === 0) {
+                    try {
+                        await conn.query(
+                            'UPDATE Pago SET Estado_Pago = ? WHERE PagoId = ?',
+                            ['Cancelado', pagoId]
+                        );
+                    } catch (err) {
+                        if (!isTableAccessDenied(err)) throw err;
+                    }
+                }
+
+                let usuarioId = extra.UsuarioId || null;
+                if (!usuarioId) {
+                    const pagoRows = await conn.query('SELECT UsuarioId FROM Pago WHERE PagoId = ?', [pagoId]);
+                    usuarioId = pagoRows[0]?.UsuarioId || 1;
+                }
+
+                const motivoId = await resolveMotivoId(conn, extra.MotivoId, motivo);
+                const observaciones = extra.Observaciones !== undefined ? extra.Observaciones : motivo;
+
+                const existingCancelacion = await conn.query(
+                    'SELECT CancelacionId FROM Cancelacion_Pago WHERE PagoId = ? LIMIT 1',
+                    [pagoId]
+                );
+                if (existingCancelacion.length > 0) {
+                    cancelacionId = Number(existingCancelacion[0].CancelacionId);
+                    try {
+                        await conn.query(
+                            `UPDATE Cancelacion_Pago
+                             SET UsuarioId = ?, MotivoId = ?, Observaciones = ?, Fecha_Cancelacion = CURRENT_TIMESTAMP
+                             WHERE CancelacionId = ?`,
+                            [usuarioId, motivoId, observaciones || null, cancelacionId]
+                        );
+                    } catch (err) {
+                        if (!isTableAccessDenied(err)) throw err;
+                    }
+                } else {
+                    const result = await conn.query(
+                        'INSERT INTO Cancelacion_Pago (PagoId, UsuarioId, MotivoId, Observaciones) VALUES (?, ?, ?, ?)',
+                        [pagoId, usuarioId, motivoId, observaciones || null]
+                    );
+                    cancelacionId = Number(result.insertId);
+                }
+            }
+
+            await conn.commit();
+
+            return {
+                CancelacionId: cancelacionId,
+                PagoMesCanceladoId: cancelacionId,
+                PagoId: pagoId,
+                MensualidadId: Number(mensualidadId),
+                Motivo: motivo
+            };
+        } catch (error) {
+            await conn.rollback();
+            throw error;
+        } finally {
+            conn.release();
+        }
     },
 
     /**

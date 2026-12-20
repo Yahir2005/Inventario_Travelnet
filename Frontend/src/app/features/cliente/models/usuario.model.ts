@@ -9,8 +9,10 @@ export interface Usuario {
     Telefono: string;
     Active?: boolean;
     Activo: boolean;
-    accesos_count: number;
-    ultimo_acceso: string | null;
-    Ocupacion?: 'Administrador' | 'Instalador' | 'Mostrador';
-    ocupacion: 'Administrador' | 'Instalador' | 'Mostrador';
+    accesos_count?: number;
+    Accesos_Count?: number;
+    ultimo_acceso?: string | null;
+    Ultimo_Acceso?: string | null;
+    Ocupacion?: 'Administrador' | 'Instalador' | 'Mostrador' | 'Cliente';
+    ocupacion: 'Administrador' | 'Instalador' | 'Mostrador' | 'Cliente';
 }

@@ -7,6 +7,7 @@
  */
 export interface Cliente {
   ClienteId: number;                 // Identificador único del cliente en la base de datos
+  UsuarioId?: number | null;         // Enlace opcional al usuario del portal
   Nombre_Cliente: string;            // Nombre completo o razón social del cliente
   Telefono: string;                  // Número telefónico de contacto
   Calle?: string | null;             // Nombre de la calle del domicilio

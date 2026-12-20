@@ -101,6 +101,32 @@ const extractPagoIds = (data) => {
 };
 
 /**
+ * Calcula en el servidor el monto total real sumando los pagos en MariaDB.
+ */
+const calculateMontoPagos = async (conn, pagoIds) => {
+    if (!pagoIds || pagoIds.length === 0) return 0;
+
+    const placeholders = pagoIds.map(() => '?').join(',');
+    const rows = await conn.query(
+        `SELECT COALESCE(SUM(
+            COALESCE(
+                NULLIF(p.Monto_Recibido, 0.00),
+                (
+                    SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
+                    FROM Pago_Detalle pd
+                    WHERE pd.PagoId = p.PagoId
+                ),
+                0.00
+            )
+        ), 0.00) AS total
+         FROM Pago p
+         WHERE p.PagoId IN (${placeholders})`,
+        pagoIds
+    );
+    return Number(rows[0]?.total || 0);
+};
+
+/**
  * Consulta la tabla puente `Corte_Pago` para agregar a cada corte la lista detallada
  * de los pagos que fueron incluidos en él (ID del pago, nombre del cliente y monto).
  */
@@ -115,10 +141,14 @@ const attachPagosIncluidos = async (db, cortes) => {
             cp.CorteId,
             cp.PagoId,
             cl.Nombre_Cliente AS Cliente,
-            (
-                SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
-                FROM Pago_Detalle pd
-                WHERE pd.PagoId = p.PagoId
+            COALESCE(
+                NULLIF(p.Monto_Recibido, 0.00),
+                (
+                    SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
+                    FROM Pago_Detalle pd
+                    WHERE pd.PagoId = p.PagoId
+                ),
+                0.00
             ) AS Monto
          FROM Corte_Pago cp
          INNER JOIN Pago p ON cp.PagoId = p.PagoId
@@ -179,10 +209,7 @@ const corteCaja = {
     create: async (db, data) => {
         const {
             UsuarioId,
-            MontoTotal_Declarado,
-            MontoTotal_Calculado,
-            MontoTotal,
-            FechaCorte
+            MontoTotal_Declarado
         } = data;
 
         const conn = await db.getConnection();
@@ -190,28 +217,22 @@ const corteCaja = {
             await conn.beginTransaction();
 
             const autorizadorId = await resolveAutorizadorId(conn, data);
-            const montoCalculado = MontoTotal_Calculado ?? MontoTotal ?? MontoTotal_Declarado ?? 0.00;
-            const montoDeclarado = MontoTotal_Declarado ?? MontoTotal ?? MontoTotal_Calculado ?? 0.00;
+            const pagoIds = extractPagoIds(data);
+            const montoCalculado = await calculateMontoPagos(conn, pagoIds);
+            const montoDeclarado =
+                MontoTotal_Declarado !== undefined && MontoTotal_Declarado !== null
+                    ? Number(MontoTotal_Declarado)
+                    : montoCalculado;
 
-            let sql;
-            let params;
-            if (FechaCorte) {
-                sql = `INSERT INTO CorteCaja (
-                    UsuarioId, AutorizadorId, MontoTotal_Declarado, MontoTotal_Calculado, FechaCorte
-                ) VALUES (?, ?, ?, ?, ?)`;
-                params = [UsuarioId, autorizadorId, montoDeclarado, montoCalculado, FechaCorte];
-            } else {
-                sql = `INSERT INTO CorteCaja (
-                    UsuarioId, AutorizadorId, MontoTotal_Declarado, MontoTotal_Calculado
-                ) VALUES (?, ?, ?, ?)`;
-                params = [UsuarioId, autorizadorId, montoDeclarado, montoCalculado];
-            }
+            const sql = `INSERT INTO CorteCaja (
+                UsuarioId, AutorizadorId, MontoTotal_Declarado, MontoTotal_Calculado
+            ) VALUES (?, ?, ?, ?)`;
+            const params = [UsuarioId, autorizadorId, montoDeclarado, montoCalculado];
 
             const result = await conn.query(sql, params);
             const corteId = Number(result.insertId);
 
             // Insertamos cada pago incluido en la tabla intermedia `Corte_Pago`
-            const pagoIds = extractPagoIds(data);
             for (const pagoId of pagoIds) {
                 const exists = await conn.query(
                     'SELECT 1 FROM Corte_Pago WHERE CorteId = ? AND PagoId = ? LIMIT 1',
@@ -241,11 +262,7 @@ const corteCaja = {
      */
     update: async (db, id, data) => {
         const {
-            UsuarioId,
-            MontoTotal_Declarado,
-            MontoTotal_Calculado,
-            MontoTotal,
-            FechaCorte
+            MontoTotal_Declarado
         } = data;
 
         const conn = await db.getConnection();
@@ -255,26 +272,14 @@ const corteCaja = {
             const sets = [];
             const params = [];
 
-            if (UsuarioId !== undefined) {
-                sets.push('UsuarioId = ?');
-                params.push(UsuarioId);
-            }
             if (data.AutorizadorId !== undefined || data.Autorizador !== undefined) {
                 const autorizadorId = await resolveAutorizadorId(conn, data);
                 sets.push('AutorizadorId = ?');
                 params.push(autorizadorId);
             }
-            if (MontoTotal_Declarado !== undefined || MontoTotal !== undefined) {
+            if (MontoTotal_Declarado !== undefined && MontoTotal_Declarado !== null) {
                 sets.push('MontoTotal_Declarado = ?');
-                params.push(MontoTotal_Declarado ?? MontoTotal);
-            }
-            if (MontoTotal_Calculado !== undefined || MontoTotal !== undefined) {
-                sets.push('MontoTotal_Calculado = ?');
-                params.push(MontoTotal_Calculado ?? MontoTotal);
-            }
-            if (FechaCorte !== undefined && FechaCorte !== null && FechaCorte !== '') {
-                sets.push('FechaCorte = ?');
-                params.push(FechaCorte);
+                params.push(Number(MontoTotal_Declarado));
             }
 
             if (sets.length > 0) {
@@ -312,20 +317,27 @@ const corteCaja = {
         try {
             await conn.beginTransaction();
 
-            const eligible = await conn.query(
-                'SELECT CorteId FROM CorteCaja WHERE CorteId = ? AND FechaCorte < DATE_SUB(NOW(), INTERVAL 60 DAY)',
+            const rows = await conn.query(
+                `SELECT CorteId,
+                        (FechaCorte < DATE_SUB(NOW(), INTERVAL 60 DAY)) AS isEligible
+                 FROM CorteCaja
+                 WHERE CorteId = ?`,
                 [id]
             );
-            if (eligible.length === 0) {
+            if (rows.length === 0) {
                 await conn.rollback();
-                return false;
+                return { status: 'not_found' };
+            }
+            if (!Number(rows[0].isEligible)) {
+                await conn.rollback();
+                return { status: 'retention_locked' };
             }
 
             await conn.query('DELETE FROM Corte_Pago WHERE CorteId = ?', [id]);
             const result = await conn.query('DELETE FROM CorteCaja WHERE CorteId = ?', [id]);
 
             await conn.commit();
-            return result.affectedRows > 0;
+            return { status: result.affectedRows > 0 ? 'deleted' : 'not_found' };
         } catch (error) {
             await conn.rollback();
             throw error;

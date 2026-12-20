@@ -43,13 +43,14 @@
           <span class="badge bg-danger">No</span>
           }
         </td>
-        <td>{{ usuario.accesos_count }}</td>
-        <td>{{ usuario.ultimo_acceso || '—' }}</td>
+        <td>{{ usuario.Accesos_Count ?? usuario.accesos_count ?? 0 }}</td>
+        <td>{{ usuario.Ultimo_Acceso || usuario.ultimo_acceso || '—' }}</td>
         <td>
-          <span class="badge" [class.bg-primary]="usuario.Ocupacion === 'Administrador'"
-            [class.bg-info]="usuario.Ocupacion === 'Instalador'"
-            [class.bg-secondary]="usuario.Ocupacion === 'Mostrador'">
-            {{ usuario.Ocupacion }}
+          <span class="badge" [class.bg-primary]="(usuario.Rol || usuario.Ocupacion) === 'Administrador'"
+            [class.bg-info]="(usuario.Rol || usuario.Ocupacion) === 'Instalador'"
+            [class.bg-secondary]="(usuario.Rol || usuario.Ocupacion) === 'Mostrador'"
+            [class.bg-dark]="(usuario.Rol || usuario.Ocupacion) === 'Cliente'">
+            {{ usuario.Rol || usuario.Ocupacion }}
           </span>
         </td>
         <td>

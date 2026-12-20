@@ -110,12 +110,25 @@
             </p>
           }
           <div class="mb-3">
-            <label class="form-label fw-bold">Motivo de la baja <span class="text-danger">*</span></label>
+            <label class="form-label fw-bold">Motivo de Cancelación <span class="text-danger">*</span></label>
+            <select class="form-select" [(ngModel)]="motivoSeleccionado" name="motivoSeleccionado">
+              @for (m of motivosCatalogo; track m) {
+                <option [value]="m">{{ m }}</option>
+              }
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-bold">
+              Observaciones
+              @if (motivoSeleccionado === 'Otro') {
+                <span class="text-danger">*</span>
+              }
+            </label>
             <textarea
               class="form-control"
               rows="3"
               [(ngModel)]="motivoCancelar"
-              placeholder="Indica el motivo por el cual se da de baja este pago (ej. Error al registrar, cobro duplicado, etc.)"
+              placeholder="Detalle adicional sobre la cancelación del pago..."
             ></textarea>
           </div>
         </div>

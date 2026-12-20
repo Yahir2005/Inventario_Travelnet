@@ -63,5 +63,39 @@ export class AppDB extends Dexie {
       cachePlanes: '++id',
       cacheTarifas: '++id'
     });
+
+    this.version(5).stores({
+      pagosPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      clientesPendientes: '++id, tempClienteId, ownerUsuarioId',
+      instalacionesPendientes: '++id, Uuid_local, tempInstalacionId, ClienteId, ownerUsuarioId',
+      imagenesPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      cacheClientes: '++id, ClienteId',
+      cacheClientesBasico: '++id, ClienteId',
+      cachePagos: '++id, InstalacionId',
+      cacheInstalaciones: '++id, InstalacionId',
+      cacheMensualidades: '++id, instalacionId',
+      cacheOlts: '++id',
+      cacheTorres: '++id',
+      cacheLocalidades: '++id',
+      cachePlanes: '++id',
+      cacheTarifas: '++id'
+    });
+
+    this.version(6).stores({
+      pagosPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      clientesPendientes: '++id, Uuid_local, tempClienteId, ownerUsuarioId',
+      instalacionesPendientes: '++id, Uuid_local, tempInstalacionId, ClienteId, ownerUsuarioId',
+      imagenesPendientes: '++id, Uuid_local, InstalacionId, ownerUsuarioId',
+      cacheClientes: '++id, ClienteId',
+      cacheClientesBasico: '++id, ClienteId',
+      cachePagos: '++id, InstalacionId',
+      cacheInstalaciones: '++id, InstalacionId',
+      cacheMensualidades: '++id, instalacionId',
+      cacheOlts: '++id',
+      cacheTorres: '++id',
+      cacheLocalidades: '++id',
+      cachePlanes: '++id',
+      cacheTarifas: '++id'
+    });
   }
 }

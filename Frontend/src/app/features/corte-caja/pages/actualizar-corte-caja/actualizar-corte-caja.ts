@@ -46,7 +46,8 @@ export class ActualizarCorteCaja implements OnInit {
   form = {
     UsuarioId: null as number | null,
     Autorizador: '',
-    FechaInput: ''
+    FechaInput: '',
+    MontoTotal_Declarado: null as number | null
   };
 
   pagosEnCorte: PagoCorte[] = [];
@@ -57,7 +58,7 @@ export class ActualizarCorteCaja implements OnInit {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
       const usuario = JSON.parse(usuarioString);
-      this.esAdmin = usuario.Ocupacion === 'Administrador';
+      this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
     }
 
     if (!this.esAdmin) {
@@ -86,20 +87,24 @@ export class ActualizarCorteCaja implements OnInit {
     }
   }
 
-  /** Carga en paralelo (`forkJoin`) el corte actual, todos los cortes, los pagos y los usuarios */
+  /** Carga en paralelo (`forkJoin`) el corte actual, todos los cortes, los pagos pendientes del día, los pagos y los usuarios */
   cargarDatos(): void {
     forkJoin({
       corte: this.corteService.getCortePorId(this.corteId),
       cortes: this.corteService.getCorteCaja(),
+      pagosPendientesHoy: this.pagoService.getPagosPendientesCorte(null),
       pagos: this.pagoService.getPagos(),
       usuarios: this.corteService.getUsuarios()
     }).subscribe({
-      next: ({ corte, cortes, pagos, usuarios }) => {
+      next: ({ corte, cortes, pagosPendientesHoy, pagos, usuarios }) => {
         this.usuarios = usuarios;
 
         this.form.UsuarioId = corte.UsuarioId ?? null;
         this.form.Autorizador = corte.Autorizador ?? '';
         this.form.FechaInput = this.convertirAFechaLocal(corte.FechaCorte);
+        this.form.MontoTotal_Declarado = corte.MontoTotal_Declarado !== undefined && corte.MontoTotal_Declarado !== null
+          ? Number(corte.MontoTotal_Declarado)
+          : Number(corte.MontoTotal) || 0;
 
         this.pagosEnCorte = this.parsearPagos(corte.Pagos_Incluidos);
 
@@ -112,17 +117,36 @@ export class ActualizarCorteCaja implements OnInit {
           }
         }
 
-        this.pagosDisponibles = pagos
-          .filter((p: PagoDetallado) =>
-            p.Estado_Pago === 'Completado' &&
-            !usadosEnOtrosCortes.has(p.PagoId!) &&
-            !this.pagosEnCorte.some(x => x.PagoId === p.PagoId)
-          )
-          .map((p: PagoDetallado) => ({
-            PagoId: p.PagoId!,
-            Cliente: p.Nombre_Cliente,
-            Monto: Number(p.Monto) || 0
-          }));
+        // Unir todos los pagos pendientes de corte de hoy (incluyendo múltiples cobros a una misma instalación)
+        // junto con los pagos generales que no sean de migración histórica
+        const mapaDisponibles = new Map<number, PagoCorte>();
+        for (const p of (pagosPendientesHoy || [])) {
+          if (p.PagoId && !usadosEnOtrosCortes.has(p.PagoId) && !this.pagosEnCorte.some(x => x.PagoId === p.PagoId)) {
+            mapaDisponibles.set(p.PagoId, {
+              PagoId: p.PagoId,
+              Cliente: p.Nombre_Cliente,
+              Monto: Number(p.Monto) || 0
+            });
+          }
+        }
+        for (const p of (pagos || [])) {
+          if (
+            p.PagoId &&
+            p.Estado_Pago !== 'Cancelado' &&
+            p.Concepto_Ultimo_Pago !== 'Mensualidad Migración' &&
+            !usadosEnOtrosCortes.has(p.PagoId) &&
+            !this.pagosEnCorte.some(x => x.PagoId === p.PagoId) &&
+            !mapaDisponibles.has(p.PagoId)
+          ) {
+            mapaDisponibles.set(p.PagoId, {
+              PagoId: p.PagoId,
+              Cliente: p.Nombre_Cliente,
+              Monto: Number(p.Monto) || 0
+            });
+          }
+        }
+
+        this.pagosDisponibles = Array.from(mapaDisponibles.values()).sort((a, b) => b.PagoId - a.PagoId);
 
         this.loading.set(false);
       },
@@ -178,10 +202,17 @@ export class ActualizarCorteCaja implements OnInit {
 
     this.guardando.set(true);
 
+    const totalCalculado = this.totalCorte();
+    const montoDeclarado = this.form.MontoTotal_Declarado !== null && this.form.MontoTotal_Declarado !== undefined && this.form.MontoTotal_Declarado >= 0
+      ? Number(this.form.MontoTotal_Declarado)
+      : totalCalculado;
+
     const payload: any = {
       UsuarioId: this.form.UsuarioId,
       Autorizador: this.form.Autorizador.trim(),
-      MontoTotal: this.totalCorte(),
+      MontoTotal: totalCalculado,
+      MontoTotal_Calculado: totalCalculado,
+      MontoTotal_Declarado: montoDeclarado,
       Pagos_Incluidos: JSON.stringify(this.pagosEnCorte)
     };
     if (this.form.FechaInput) {

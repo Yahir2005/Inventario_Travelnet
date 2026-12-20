@@ -10,6 +10,7 @@ export interface Mensualidad {
     Anio: number;
     Concepto: string;
     Monto: number;
+    Descuento?: number;
     Active: boolean;
     Estado: 'Pendiente' | 'Pagado' | 'Vencido' | 'Incompleto';
     Fecha_Pago?: string | null;

@@ -27,6 +27,28 @@
                         <label class="form-label fw-bold">Ubicación</label>
                         <textarea class="form-control" rows="3" [(ngModel)]="form.Ubicacion" name="Ubicacion"></textarea>
                     </div>
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label fw-bold mb-0">Coordenadas GPS (Opcional)</label>
+                            <button type="button" class="btn btn-sm btn-outline-info" (click)="capturarGps()" [disabled]="cargandoGps">
+                                📍 {{ cargandoGps ? 'Obteniendo...' : 'Capturar GPS' }}
+                            </button>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-6">
+                                <input type="number" step="0.00000001" class="form-control" [(ngModel)]="form.Latitud" name="Latitud"
+                                       placeholder="Latitud (ej. 18.68120400)"/>
+                            </div>
+                            <div class="col-md-6">
+                                <input type="number" step="0.00000001" class="form-control" [(ngModel)]="form.Longitud" name="Longitud"
+                                       placeholder="Longitud (ej. -97.65432100)"/>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="torreActive" [(ngModel)]="form.Active" name="Active">
+                        <label class="form-check-label fw-bold" for="torreActive">Torre activa</label>
+                    </div>
                     <div class="d-flex justify-content-end gap-2">
                         <button type="button" class="btn btn-secondary" (click)="cancelar()" [disabled]="guardando()">Cancelar</button>
                         <button type="submit" class="btn btn-primary" [disabled]="guardando()">

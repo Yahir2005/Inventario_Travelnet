@@ -1,7 +1,9 @@
-import { Component,inject,OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { filter, map, switchMap } from 'rxjs';
 import { UsuarioService } from '../../services/usuario';
 import { Usuario } from '../../models/usuario.model';
 
@@ -19,43 +21,47 @@ import { Usuario } from '../../models/usuario.model';
   templateUrl: './actualizar-usuario.html',
   styleUrl: './actualizar-usuario.scss',
 })
-export class ActualizarUsuario {
+export class ActualizarUsuario implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private usuarioService = inject(UsuarioService);
+  private destroyRef = inject(DestroyRef);
 
   usuarioForm: Partial<Usuario> = {};
   cargando = true;
 
   /** Lee el ID del usuario desde la URL (`/usuario/actualizar-usuario/:id`) al abrir la vista */
   ngOnInit(): void {
-    this.route.paramMap.subscribe(params => {
-      const id = params.get('id');
-      if(id){
-        this.cargarUsuario(Number(id));
-      }
-    })
-  }
-
-  /** Consulta los datos actuales del empleado y deja el campo `Password` en blanco por seguridad */
-  cargarUsuario(id: number){
-    this.usuarioService.getByIdUsuario(id).subscribe({
+    this.route.paramMap.pipe(
+      map(params => Number(params.get('id'))),
+      filter(id => Number.isInteger(id) && id > 0),
+      switchMap(id => this.usuarioService.getByIdUsuario(id)),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (data) => {
-        this.usuarioForm = {...data,Password: ''};
+        this.usuarioForm = {
+          ...data,
+          Ocupacion: (data.Rol || data.Ocupacion) as any,
+          Password: ''
+        };
         this.cargando = false;
       },
       error: (err) => {
-        console.error('Error al cargar el usuario',err);
-        alert('No se pudo carar la información del usuario');
+        console.error('Error al cargar el usuario', err);
+        alert('No se pudo cargar la información del usuario');
         this.router.navigate(['/usuario']);
       }
-    })
+    });
   }
 
   /** Envía los datos actualizados del empleado al servidor mediante `PUT /api/usuarios/:id` */
   guardarCambios(){
     if(!this.usuarioForm.UsuarioId) return;
-    this.usuarioService.putUsuario(this.usuarioForm.UsuarioId,this.usuarioForm).subscribe({
+    const payload = {
+      ...this.usuarioForm,
+      Rol: this.usuarioForm.Ocupacion
+    };
+    this.usuarioService.putUsuario(this.usuarioForm.UsuarioId, payload).subscribe({
       next: () => {
         alert('Usuario actualizado correctamente')
         this.router.navigate(['/usuario']);

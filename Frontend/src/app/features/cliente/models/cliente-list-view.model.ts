@@ -10,6 +10,7 @@
 export interface ClienteDetallado {
   // --- 1. Datos personales del Cliente ---
   ClienteId: number;
+  UsuarioId?: number | null;
   Nombre_Cliente: string;
   Telefono: string;
   Calle?: string | null;
@@ -27,6 +28,9 @@ export interface ClienteDetallado {
   PlanId?: number | null;
   InfraestructuraId?: number | null;
   Instalacion_Activa?: boolean | null;
+  Latitud?: number | null;
+  Longitud?: number | null;
+  Url_Maps?: string | null;
   Ubicacion_Maps?: string | null;
   Nombre_Wifi?: string | null;
   Password_Wifi?: string | null;

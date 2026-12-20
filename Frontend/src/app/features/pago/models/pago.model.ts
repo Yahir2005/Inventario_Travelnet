@@ -8,7 +8,10 @@ export interface Pago {
     Metodo_Pago?: MetodoPagoNombre;
     Tipo_Pago: MetodoPagoNombre;
     Fecha_Pago: string;
-    Numero_cuenta: string;
+    Numero_Cuenta?: string;
+    Numero_cuenta?: string;
+    Monto_Recibido?: number;
+    Saldo_Aplicado?: number;
     Referencia_Externa?: string | null;
     Direccion_IP?: string | null;
     Descuento: number | null;
@@ -16,6 +19,7 @@ export interface Pago {
     Monto: number;
     Uuid_local?: string | null;
     Sincronizado?: number | boolean;
+    Ultima_Modificacion?: string;
     Ultima_modificacion?: string;
 }
 
@@ -59,7 +63,10 @@ export type PagoForm = {
     UsuarioId: number | null;
     MetodoPagoId?: number | null;
     Tipo_Pago: MetodoPagoNombre;
-    Numero_cuenta: string;
+    Numero_Cuenta?: string;
+    Numero_cuenta?: string;
+    Monto_Recibido?: number;
+    Saldo_Aplicado?: number;
     Referencia_Externa?: string;
     Descuento: number | null;
     Monto: number | null;

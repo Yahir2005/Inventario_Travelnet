@@ -1,7 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { filter, map, switchMap, tap } from 'rxjs';
 import { ClienteService } from '../../services/cliente';
 
 /**
@@ -22,6 +24,7 @@ export class ActualizarCliente implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private clienteService = inject(ClienteService);
+  private destroyRef = inject(DestroyRef);
 
   // Guarda el ID numérico del cliente que estamos editando
   clienteId: number | null = null;
@@ -44,26 +47,22 @@ export class ActualizarCliente implements OnInit {
   };
 
   /**
-   * Al iniciar la pantalla, lee el parámetro `id` de la URL y llama a `cargarCliente()`.
+   * Al iniciar la pantalla, lee el parámetro `id` de la URL y carga los datos del cliente.
    */
   ngOnInit(): void {
-    this.route.paramMap.subscribe(params => {
-      const id = params.get('id');
-      if (id) {
-        this.clienteId = Number(id);
-        this.cargarCliente(this.clienteId);
-      } else {
-        this.cargando.set(false);
-      }
-    });
-  }
-
-  /**
-   * Pide al servidor (`GET /api/cliente/:id`) los datos actuales del cliente
-   * y rellena el formulario para que el usuario pueda editarlos.
-   */
-  cargarCliente(id: number) {
-    this.clienteService.getClientePorId(id).subscribe({
+    this.route.paramMap.pipe(
+      map(params => Number(params.get('id'))),
+      tap(id => {
+        if (!Number.isInteger(id) || id <= 0) {
+          this.cargando.set(false);
+        } else {
+          this.clienteId = id;
+        }
+      }),
+      filter(id => Number.isInteger(id) && id > 0),
+      switchMap(id => this.clienteService.getClientePorId(id)),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (data) => {
         this.cliente = {
           Nombre_Cliente: data.Nombre_Cliente || '',

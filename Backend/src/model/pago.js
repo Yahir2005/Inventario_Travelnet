@@ -104,7 +104,7 @@ const normalizeEstadoPago = (estadoPago) => {
     return 'Completado';
 };
 
-// Consulta base de un pago calculando su `Monto` total mediante la suma de `Pago_Detalle`
+// Consulta base de un pago calculando su `Monto` total mediante `Monto_Recibido` o la suma de `Pago_Detalle`
 const SELECT_PAGO_BASE = `
     SELECT
         p.PagoId,
@@ -113,19 +113,27 @@ const SELECT_PAGO_BASE = `
         p.MetodoPagoId,
         mp.Nombre AS Metodo_Pago,
         mp.Nombre AS Tipo_Pago,
+        p.Monto_Recibido,
+        p.Saldo_Aplicado,
         p.Fecha_Pago,
-        p.Numero_cuenta,
+        p.Numero_Cuenta,
+        p.Numero_Cuenta AS Numero_cuenta,
         p.Referencia_Externa,
         p.Direccion_IP,
         p.Descuento,
         p.Estado_Pago,
         p.Uuid_local,
         p.Sincronizado,
-        p.Ultima_modificacion,
-        (
-            SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
-            FROM Pago_Detalle pd
-            WHERE pd.PagoId = p.PagoId
+        p.Ultima_Modificacion,
+        p.Ultima_Modificacion AS Ultima_modificacion,
+        COALESCE(
+            NULLIF(p.Monto_Recibido, 0.00),
+            (
+                SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
+                FROM Pago_Detalle pd
+                WHERE pd.PagoId = p.PagoId
+            ),
+            0.00
         ) AS Monto
     FROM Pago p
     LEFT JOIN Metodo_Pago mp ON p.MetodoPagoId = mp.MetodoPagoId
@@ -140,19 +148,27 @@ const SELECT_PAGO_SIN_METODO = `
         p.MetodoPagoId,
         NULL AS Metodo_Pago,
         NULL AS Tipo_Pago,
+        p.Monto_Recibido,
+        p.Saldo_Aplicado,
         p.Fecha_Pago,
-        p.Numero_cuenta,
+        p.Numero_Cuenta,
+        p.Numero_Cuenta AS Numero_cuenta,
         p.Referencia_Externa,
         p.Direccion_IP,
         p.Descuento,
         p.Estado_Pago,
         p.Uuid_local,
         p.Sincronizado,
-        p.Ultima_modificacion,
-        (
-            SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
-            FROM Pago_Detalle pd
-            WHERE pd.PagoId = p.PagoId
+        p.Ultima_Modificacion,
+        p.Ultima_Modificacion AS Ultima_modificacion,
+        COALESCE(
+            NULLIF(p.Monto_Recibido, 0.00),
+            (
+                SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
+                FROM Pago_Detalle pd
+                WHERE pd.PagoId = p.PagoId
+            ),
+            0.00
         ) AS Monto
     FROM Pago p
 `;
@@ -225,7 +241,9 @@ const Pago = {
                     pt.PlanId,
                     pl.Nombre AS Plan,
                     pl.Velocidad_Mbps,
-                    pt.Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad,
+                    pt.Duracion_Meses,
                     pt.Precio AS Precio_Tarifa,
                     i.Fecha_Instalacion,
                     i.Active AS Instalacion_Activa,
@@ -238,10 +256,14 @@ const Pago = {
                     p.PagoId,
                     p.Fecha_Pago,
                     p.Estado_Pago,
-                    (
-                        SELECT COALESCE(SUM(pd_s.Monto_Abonado), 0.00)
-                        FROM Pago_Detalle pd_s
-                        WHERE pd_s.PagoId = p.PagoId
+                    COALESCE(
+                        NULLIF(p.Monto_Recibido, 0.00),
+                        (
+                            SELECT COALESCE(SUM(pd_s.Monto_Abonado), 0.00)
+                            FROM Pago_Detalle pd_s
+                            WHERE pd_s.PagoId = p.PagoId
+                        ),
+                        0.00
                     ) AS Monto,
                     p.Descuento,
                     p.MetodoPagoId,
@@ -272,11 +294,13 @@ const Pago = {
                 LEFT JOIN Metodo_Pago mp ON p.MetodoPagoId = mp.MetodoPagoId
 
                 LEFT JOIN Mensualidad m ON m.MensualidadId = (
-                    SELECT MAX(m2.MensualidadId)
+                    SELECT m2.MensualidadId
                     FROM Mensualidad m2
                     WHERE m2.InstalacionId = i.InstalacionId
                       AND m2.Estado = 'Pagado'
                       AND (m2.Active = TRUE OR m2.Active IS NULL)
+                    ORDER BY m2.Anio DESC, m2.Mes DESC, m2.MensualidadId DESC
+                    LIMIT 1
                 )
                 WHERE i.Active = TRUE
             `);
@@ -289,7 +313,9 @@ const Pago = {
                     pt.PlanId,
                     pl.Nombre AS Plan,
                     pl.Velocidad_Mbps,
-                    pt.Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad_Servicio,
+                    pt.Nombre_Modalidad AS Modalidad,
+                    pt.Duracion_Meses,
                     pt.Precio AS Precio_Tarifa,
                     i.Fecha_Instalacion,
                     i.Active AS Instalacion_Activa,
@@ -302,10 +328,14 @@ const Pago = {
                     p.PagoId,
                     p.Fecha_Pago,
                     p.Estado_Pago,
-                    (
-                        SELECT COALESCE(SUM(pd_s.Monto_Abonado), 0.00)
-                        FROM Pago_Detalle pd_s
-                        WHERE pd_s.PagoId = p.PagoId
+                    COALESCE(
+                        NULLIF(p.Monto_Recibido, 0.00),
+                        (
+                            SELECT COALESCE(SUM(pd_s.Monto_Abonado), 0.00)
+                            FROM Pago_Detalle pd_s
+                            WHERE pd_s.PagoId = p.PagoId
+                        ),
+                        0.00
                     ) AS Monto,
                     p.Descuento,
                     p.MetodoPagoId,
@@ -334,11 +364,13 @@ const Pago = {
                     )
 
                 LEFT JOIN Mensualidad m ON m.MensualidadId = (
-                    SELECT MAX(m2.MensualidadId)
+                    SELECT m2.MensualidadId
                     FROM Mensualidad m2
                     WHERE m2.InstalacionId = i.InstalacionId
                       AND m2.Estado = 'Pagado'
                       AND (m2.Active = TRUE OR m2.Active IS NULL)
+                    ORDER BY m2.Anio DESC, m2.Mes DESC, m2.MensualidadId DESC
+                    LIMIT 1
                 )
                 WHERE i.Active = TRUE
             `);
@@ -363,72 +395,124 @@ const Pago = {
     },
 
     /**
-     * Obtiene los pagos en `'Efectivo'` realizados el día de hoy (`CURDATE()`) con estado
-     * `'Completado'` que todavía NO han sido incluidos en ningún corte de caja (`Corte_Pago`).
+     * Obtiene los pagos realizados el día de hoy (`CURDATE()` o fecha local del servidor)
+     * con estado no cancelado (`Estado_Pago <> 'Cancelado'`) que todavía NO han sido
+     * incluidos en ningún corte de caja (`Corte_Pago`).
+     * - Si el usuario es Administrador o si el filtro por `usuarioId` no arroja pagos
+     *   (ej. cuando el Admin hace el corte de lo cobrado por Mostrador), devuelve todos
+     *   los pagos del día pendientes de corte.
+     * - Excluye los pagos históricos migrados masivamente (`Concepto = 'Mensualidad Migración'`).
      */
-    findPendientesCorte: async (db, usuarioId = null) => {
-        const params = [];
-        let filtroUsuario = '';
-        if (usuarioId !== null && usuarioId !== undefined && usuarioId !== '') {
-            filtroUsuario = 'AND p.UsuarioId = ?';
-            params.push(Number(usuarioId));
-        }
+    findPendientesCorte: async (db, usuarioId = null, options = {}) => {
+        const ahora = new Date();
+        const fechaLocalISO = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+        const esAdmin = Boolean(options.esAdmin);
 
-        const rows = await db.query(`
-            SELECT
-                p.PagoId,
-                p.InstalacionId,
-                p.UsuarioId AS Pago_UsuarioId,
-                p.Fecha_Pago,
-                p.Estado_Pago,
-                p.Descuento,
-                p.MetodoPagoId,
-                mp.Nombre AS Metodo_Pago,
-                mp.Nombre AS Tipo_Pago,
-                c.ClienteId,
-                c.Nombre_Cliente,
-                (
-                    SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
-                    FROM Pago_Detalle pd
-                    WHERE pd.PagoId = p.PagoId
-                ) AS Monto,
-                (
-                    SELECT m.Mes
-                    FROM Pago_Detalle pd2
-                    INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
-                    WHERE pd2.PagoId = p.PagoId
-                    ORDER BY m.Anio DESC, m.Mes DESC
-                    LIMIT 1
-                ) AS Ultimo_Mes_Pagado,
-                (
-                    SELECT m.Anio
-                    FROM Pago_Detalle pd2
-                    INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
-                    WHERE pd2.PagoId = p.PagoId
-                    ORDER BY m.Anio DESC, m.Mes DESC
-                    LIMIT 1
-                ) AS Ultimo_Anio_Pagado,
-                (
-                    SELECT m.Concepto
-                    FROM Pago_Detalle pd2
-                    INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
-                    WHERE pd2.PagoId = p.PagoId
-                    ORDER BY m.Anio DESC, m.Mes DESC
-                    LIMIT 1
-                ) AS Concepto_Ultimo_Pago
-            FROM Pago p
-            INNER JOIN Instalacion i ON p.InstalacionId = i.InstalacionId
-            INNER JOIN Cliente c ON i.ClienteId = c.ClienteId
-            LEFT JOIN Metodo_Pago mp ON p.MetodoPagoId = mp.MetodoPagoId
-            WHERE DATE(p.Fecha_Pago) = CURDATE()
-              AND p.Estado_Pago = 'Completado'
-              AND mp.Nombre = 'Efectivo'
-              ${filtroUsuario}
-              AND NOT EXISTS (
-                  SELECT 1 FROM Corte_Pago cp WHERE cp.PagoId = p.PagoId
-              )
-            ORDER BY p.PagoId ASC
-        `, params);
+        const ejecutarConsulta = async (filtrarPorUsuario, conMetodoPago = true) => {
+            const params = [fechaLocalISO, fechaLocalISO];
+            let filtroUsuario = '';
+            if (filtrarPorUsuario && usuarioId !== null && usuarioId !== undefined && usuarioId !== '' && usuarioId !== 'null' && usuarioId !== 'undefined') {
+                filtroUsuario = 'AND p.UsuarioId = ?';
+                params.push(Number(usuarioId));
+            }
+
+            const selectMetodo = conMetodoPago
+                ? `mp.Nombre AS Metodo_Pago, mp.Nombre AS Tipo_Pago,`
+                : `'Efectivo' AS Metodo_Pago, 'Efectivo' AS Tipo_Pago,`;
+            const joinMetodo = conMetodoPago
+                ? `LEFT JOIN Metodo_Pago mp ON p.MetodoPagoId = mp.MetodoPagoId`
+                : ``;
+            const whereMetodo = conMetodoPago
+                ? `AND (mp.Nombre = 'Efectivo' OR p.MetodoPagoId = 1)`
+                : `AND p.MetodoPagoId = 1`;
+
+            return await db.query(`
+                SELECT
+                    p.PagoId,
+                    p.InstalacionId,
+                    p.UsuarioId AS Pago_UsuarioId,
+                    p.Fecha_Pago,
+                    p.Estado_Pago,
+                    p.Descuento,
+                    p.MetodoPagoId,
+                    ${selectMetodo}
+                    c.ClienteId,
+                    c.Nombre_Cliente,
+                    COALESCE(
+                        NULLIF(p.Monto_Recibido, 0.00),
+                        (
+                            SELECT COALESCE(SUM(pd.Monto_Abonado), 0.00)
+                            FROM Pago_Detalle pd
+                            WHERE pd.PagoId = p.PagoId
+                        ),
+                        0.00
+                    ) AS Monto,
+                    (
+                        SELECT m.Mes
+                        FROM Pago_Detalle pd2
+                        INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
+                        WHERE pd2.PagoId = p.PagoId
+                        ORDER BY m.Anio DESC, m.Mes DESC
+                        LIMIT 1
+                    ) AS Ultimo_Mes_Pagado,
+                    (
+                        SELECT m.Anio
+                        FROM Pago_Detalle pd2
+                        INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
+                        WHERE pd2.PagoId = p.PagoId
+                        ORDER BY m.Anio DESC, m.Mes DESC
+                        LIMIT 1
+                    ) AS Ultimo_Anio_Pagado,
+                    (
+                        SELECT m.Concepto
+                        FROM Pago_Detalle pd2
+                        INNER JOIN Mensualidad m ON m.MensualidadId = pd2.MensualidadId
+                        WHERE pd2.PagoId = p.PagoId
+                        ORDER BY m.Anio DESC, m.Mes DESC
+                        LIMIT 1
+                    ) AS Concepto_Ultimo_Pago
+                FROM Pago p
+                INNER JOIN Instalacion i ON p.InstalacionId = i.InstalacionId
+                INNER JOIN Cliente c ON i.ClienteId = c.ClienteId
+                ${joinMetodo}
+                WHERE p.Fecha_Pago >= ?
+                  AND p.Fecha_Pago < DATE_ADD(?, INTERVAL 1 DAY)
+                  AND p.Estado_Pago <> 'Cancelado'
+                  ${whereMetodo}
+                  ${filtroUsuario}
+                  AND NOT EXISTS (
+                      SELECT 1 FROM Corte_Pago cp WHERE cp.PagoId = p.PagoId
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM Pago_Detalle pd_mig
+                      INNER JOIN Mensualidad m_mig ON m_mig.MensualidadId = pd_mig.MensualidadId
+                      WHERE pd_mig.PagoId = p.PagoId
+                        AND m_mig.Concepto = 'Mensualidad Migración'
+                  )
+                ORDER BY p.PagoId ASC
+            `, params);
+        };
+
+        const consultarConFallbackPermisos = async (filtrarPorUsuario) => {
+            try {
+                return await ejecutarConsulta(filtrarPorUsuario, true);
+            } catch (err) {
+                if (isTableAccessDenied(err)) {
+                    return await ejecutarConsulta(filtrarPorUsuario, false);
+                }
+                throw err;
+            }
+        };
+
+        // Si el usuario tiene un ID específico y no es un corte global, consultamos primero sus cobros
+        let rows = await consultarConFallbackPermisos(!esAdmin && Boolean(usuarioId));
+
+        // Solo si es Administrador (ej. haciendo el corte de lo cobrado por Mostrador) y no encontró
+        // pagos con su UsuarioId, buscar todos los pagos del día pendientes de corte.
+        if (esAdmin && (!rows || rows.length === 0) && usuarioId) {
+            rows = await consultarConFallbackPermisos(false);
+        }
 
         return rows;
     },
@@ -493,7 +577,7 @@ const Pago = {
 
     /**
      * Ejecuta el procedimiento almacenado `sp_ProcesarPago` en MariaDB, el cual
-     * procesa abonos, aplica saldo a favor si corresponde y devuelve `@p_CodigoResultado` y `@p_Mensaje`.
+     * procesa abonos, aplica saldo a favor si corresponde y devuelve `@p_PagoIdGenerado`, `@p_CodigoResultado` y `@p_Mensaje`.
      */
     procesarPagoSP: async (db, data) => {
         const {
@@ -503,6 +587,7 @@ const Pago = {
             MontoRecibido,
             Monto,
             Numero_cuenta,
+            Numero_Cuenta,
             Referencia_Externa,
             Direccion_IP,
             Uuid_local,
@@ -513,16 +598,17 @@ const Pago = {
         try {
             const metodoPagoId = await resolveMetodoPagoId(conn, data);
             const montoFinal = MontoRecibido !== undefined ? Number(MontoRecibido) : Number(Monto || 0);
+            const numCuenta = Numero_Cuenta || Numero_cuenta || null;
 
             await conn.query(
-                'CALL sp_ProcesarPago(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @p_CodigoResultado, @p_Mensaje)',
+                'CALL sp_ProcesarPago(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @p_PagoIdGenerado, @p_CodigoResultado, @p_Mensaje)',
                 [
                     InstalacionId,
                     UsuarioId,
                     metodoPagoId,
-                    MensualidadId,
+                    MensualidadId || null,
                     montoFinal,
-                    Numero_cuenta || null,
+                    numCuenta,
                     Referencia_Externa || null,
                     Direccion_IP || null,
                     Uuid_local || null,
@@ -531,7 +617,7 @@ const Pago = {
             );
 
             const [outRow] = await conn.query(
-                'SELECT @p_CodigoResultado AS CodigoResultado, @p_Mensaje AS Mensaje'
+                'SELECT @p_PagoIdGenerado AS PagoIdGenerado, @p_CodigoResultado AS CodigoResultado, @p_Mensaje AS Mensaje'
             );
 
             return outRow;
@@ -541,21 +627,54 @@ const Pago = {
     },
 
     /**
+     * Ejecuta el procedimiento almacenado `sp_CancelarPago` en MariaDB, el cual
+     * cancela el pago, revierte movimientos de monedero y recalcula mensualidades.
+     */
+    cancelarPagoSP: async (db, data) => {
+        const { PagoId, UsuarioId, MotivoId, Observaciones } = data;
+        const conn = await db.getConnection();
+        try {
+            const enCorte = await conn.query(
+                'SELECT CorteId FROM Corte_Pago WHERE PagoId = ? LIMIT 1',
+                [PagoId]
+            );
+            if (enCorte.length > 0) {
+                const err = new Error('No se puede cancelar un pago que ya pertenece a un Corte de Caja.');
+                err.status = 409;
+                throw err;
+            }
+
+            await conn.query(
+                'CALL sp_CancelarPago(?, ?, ?, ?, @p_CodigoResultado, @p_Mensaje)',
+                [PagoId, UsuarioId, MotivoId, Observaciones || null]
+            );
+            const [outRow] = await conn.query(
+                'SELECT @p_CodigoResultado AS CodigoResultado, @p_Mensaje AS Mensaje'
+            );
+            return outRow;
+        } finally {
+            conn.release();
+        }
+    },
+
+    /**
      * Registra un pago completo dentro de una **Transacción SQL**:
-     * 1. Verifica `Uuid_local` para evitar cobros duplicados al sincronizar desde modo Offline.
-     * 2. Inserta el encabezado del recibo en la tabla `Pago`.
-     * 3. Recorre `Cantidad_Meses` para crear o actualizar cada mes en `Mensualidad` y su abono en `Pago_Detalle`.
+     * 1. Verifica `Uuid_local` (incluyendo captura de `errno 1062`) para evitar cobros duplicados al sincronizar desde modo Offline.
+     * 2. Valida que ninguna mensualidad del rango ya esté marcada como `'Pagado'` (`409 Conflict`).
+     * 3. Inserta el encabezado del recibo en la tabla `Pago` y distribuye centavos exactos en `Mensualidad` y `Pago_Detalle`.
      */
     create: async (db, data) => {
         const {
             InstalacionId,
             UsuarioId,
             Numero_cuenta,
+            Numero_Cuenta,
             Referencia_Externa,
             Direccion_IP,
             Descuento,
             Estado_Pago,
             Monto,
+            Monto_Recibido,
             Uuid_local,
             Sincronizado,
             Mes,
@@ -563,6 +682,18 @@ const Pago = {
             Cantidad_Meses,
             Concepto
         } = data;
+
+        const montoTotal = Number(Monto !== undefined && Monto !== null ? Monto : Monto_Recibido);
+        if (!Number.isFinite(montoTotal) || montoTotal <= 0) {
+            const err = new Error('El monto del pago debe ser mayor a 0.');
+            err.status = 400;
+            throw err;
+        }
+
+        const numMeses = parseInt(Cantidad_Meses, 10) || 1;
+        const hoy = new Date();
+        const startMes = parseInt(Mes, 10) || (hoy.getMonth() + 1);
+        const startAnio = parseInt(Anio, 10) || hoy.getFullYear();
 
         const conn = await db.getConnection();
         try {
@@ -577,20 +708,49 @@ const Pago = {
                 }
             }
 
+            // Verificar antes de insertar que ningún mes del rango ya esté pagado
+            const periodos = [];
+            for (let i = 0; i < numMeses; i++) {
+                const indexMes = (startMes - 1 + i) % 12;
+                const currentMes = indexMes + 1;
+                const currentAnio = startAnio + Math.floor((startMes - 1 + i) / 12);
+                const mesNombre = NOMBRES_MESES[indexMes];
+
+                const existing = await conn.query(
+                    'SELECT MensualidadId, Estado, Active FROM Mensualidad WHERE InstalacionId = ? AND Mes = ? AND Anio = ? FOR UPDATE',
+                    [InstalacionId, currentMes, currentAnio]
+                );
+                if (existing.length > 0 && existing[0].Estado === 'Pagado' && Boolean(existing[0].Active)) {
+                    const conflict = new Error(`La mensualidad ${mesNombre} ${currentAnio} ya se encuentra pagada.`);
+                    conflict.status = 409;
+                    throw conflict;
+                }
+                periodos.push({
+                    currentMes,
+                    currentAnio,
+                    mesNombre,
+                    existingId: existing.length > 0 ? existing[0].MensualidadId : null
+                });
+            }
+
             const metodoPagoId = await resolveMetodoPagoId(conn, data);
             const estadoPagoDB = normalizeEstadoPago(Estado_Pago);
+            const saldoAplicadoVal = 0.00;
+            const cuentaVal = Numero_Cuenta || Numero_cuenta || null;
 
             const result = await conn.query(
                 `INSERT INTO Pago (
-                    InstalacionId, UsuarioId, MetodoPagoId, Numero_cuenta,
-                    Referencia_Externa, Direccion_IP, Descuento, Estado_Pago,
+                    InstalacionId, UsuarioId, MetodoPagoId, Monto_Recibido, Saldo_Aplicado,
+                    Numero_Cuenta, Referencia_Externa, Direccion_IP, Descuento, Estado_Pago,
                     Uuid_local, Sincronizado
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 [
                     InstalacionId,
                     UsuarioId,
                     metodoPagoId,
-                    Numero_cuenta || null,
+                    montoTotal,
+                    saldoAplicadoVal,
+                    cuentaVal,
                     Referencia_Externa || null,
                     Direccion_IP || null,
                     Descuento || 0.00,
@@ -601,13 +761,9 @@ const Pago = {
             );
             const pagoId = Number(result.insertId);
 
-            // Calculamos cuántos meses se están pagando y cuánto corresponde a cada mes
-            const numMeses = parseInt(Cantidad_Meses, 10) || 1;
-            const hoy = new Date();
-            const startMes = parseInt(Mes, 10) || (hoy.getMonth() + 1);
-            const startAnio = parseInt(Anio, 10) || hoy.getFullYear();
-            const montoTotal = parseFloat(Monto) || 0;
-            const montoPorMes = parseFloat((montoTotal / numMeses).toFixed(2));
+            // Distribución exacta absorbiendo la diferencia de centavos en el último mes
+            const basePorMes = Math.floor((montoTotal / numMeses) * 100) / 100;
+            const ultimoMesMonto = Number((montoTotal - basePorMes * (numMeses - 1)).toFixed(2));
 
             const estadoMensualidad = Estado_Pago === 'Incompleto'
                 ? 'Incompleto'
@@ -615,38 +771,29 @@ const Pago = {
 
             const mensualidadesCreadas = [];
 
-            for (let i = 0; i < numMeses; i++) {
-                // Si el pago abarca cambio de año (ej. Noviembre, Diciembre, Enero), incrementa el año automáticamente
-                const indexMes = (startMes - 1 + i) % 12;
-                const currentMes = indexMes + 1;
-                const currentAnio = startAnio + Math.floor((startMes - 1 + i) / 12);
-                const mesNombre = NOMBRES_MESES[indexMes];
+            for (let i = 0; i < periodos.length; i++) {
+                const { currentMes, currentAnio, mesNombre, existingId } = periodos[i];
+                const montoMesActual = i === periodos.length - 1 ? ultimoMesMonto : basePorMes;
                 const conceptoMes = numMeses === 1 && Concepto ? Concepto : `Mensualidad ${mesNombre} ${currentAnio}`;
 
-                const existing = await conn.query(
-                    'SELECT MensualidadId FROM Mensualidad WHERE InstalacionId = ? AND Mes = ? AND Anio = ?',
-                    [InstalacionId, currentMes, currentAnio]
-                );
-
                 let mensualidadId;
-                if (existing && existing.length > 0) {
-                    mensualidadId = existing[0].MensualidadId;
-
+                if (existingId) {
+                    mensualidadId = existingId;
                     await conn.query(
                         'UPDATE Mensualidad SET Estado = ?, Monto = ?, Concepto = ?, Active = TRUE WHERE MensualidadId = ?',
-                        [estadoMensualidad, montoPorMes, conceptoMes, mensualidadId]
+                        [estadoMensualidad, montoMesActual, conceptoMes, mensualidadId]
                     );
                 } else {
                     const insertMensualidad = await conn.query(
                         'INSERT INTO Mensualidad (InstalacionId, Mes, Anio, Concepto, Monto, Estado) VALUES (?, ?, ?, ?, ?, ?)',
-                        [InstalacionId, currentMes, currentAnio, conceptoMes, montoPorMes, estadoMensualidad]
+                        [InstalacionId, currentMes, currentAnio, conceptoMes, montoMesActual, estadoMensualidad]
                     );
                     mensualidadId = Number(insertMensualidad.insertId);
                 }
 
                 await conn.query(
                     'INSERT INTO Pago_Detalle (PagoId, MensualidadId, Monto_Abonado) VALUES (?, ?, ?)',
-                    [pagoId, mensualidadId, montoPorMes]
+                    [pagoId, mensualidadId, montoMesActual]
                 );
 
                 mensualidadesCreadas.push({
@@ -654,7 +801,7 @@ const Pago = {
                     Mes: currentMes,
                     Anio: currentAnio,
                     Concepto: conceptoMes,
-                    Monto_Abonado: montoPorMes
+                    Monto_Abonado: montoMesActual
                 });
             }
 
@@ -667,6 +814,12 @@ const Pago = {
             };
         } catch (error) {
             await conn.rollback();
+            if (Uuid_local && (error.errno === 1062 || error.code === 'ER_DUP_ENTRY')) {
+                const dup = await db.query('SELECT PagoId FROM Pago WHERE Uuid_local = ? LIMIT 1', [Uuid_local]);
+                if (dup.length > 0) {
+                    return await Pago.findByPk(db, dup[0].PagoId);
+                }
+            }
             throw error;
         } finally {
             conn.release();
@@ -674,20 +827,19 @@ const Pago = {
     },
 
     /**
-     * Actualiza un recibo de pago existente y, si el monto total cambió,
-     * recalcula proporcionalmente los montos en `Pago_Detalle` y `Mensualidad`.
+     * Actualiza un recibo de pago existente (bloqueando pagos ya cerrados en un Corte de Caja)
+     * y, si el monto total cambió, recalcula los montos en `Pago_Detalle` y `Mensualidad`
+     * absorbiendo la diferencia de centavos en el último detalle.
      */
     update: async (db, id, data) => {
         const {
-            InstalacionId,
-            UsuarioId,
             Numero_cuenta,
+            Numero_Cuenta,
             Referencia_Externa,
-            Direccion_IP,
             Descuento,
             Estado_Pago,
             Monto,
-            Uuid_local,
+            Monto_Recibido,
             Sincronizado
         } = data;
 
@@ -695,45 +847,46 @@ const Pago = {
         try {
             await conn.beginTransaction();
 
+            const enCorte = await conn.query(
+                'SELECT CorteId FROM Corte_Pago WHERE PagoId = ? LIMIT 1',
+                [id]
+            );
+            if (enCorte.length > 0) {
+                const err = new Error('No se puede modificar un pago que ya pertenece a un Corte de Caja.');
+                err.status = 409;
+                throw err;
+            }
+
             const sets = [];
             const params = [];
 
-            if (InstalacionId !== undefined) {
-                sets.push('InstalacionId = ?');
-                params.push(InstalacionId);
-            }
-            if (UsuarioId !== undefined) {
-                sets.push('UsuarioId = ?');
-                params.push(UsuarioId);
-            }
             if (data.MetodoPagoId !== undefined || data.Metodo_Pago !== undefined || data.Tipo_Pago !== undefined) {
                 const metodoPagoId = await resolveMetodoPagoId(conn, data);
                 sets.push('MetodoPagoId = ?');
                 params.push(metodoPagoId);
             }
-            if (Numero_cuenta !== undefined) {
-                sets.push('Numero_cuenta = ?');
-                params.push(Numero_cuenta);
+            if (Numero_Cuenta !== undefined || Numero_cuenta !== undefined) {
+                sets.push('Numero_Cuenta = ?');
+                params.push(Numero_Cuenta !== undefined ? Numero_Cuenta : Numero_cuenta);
+            }
+            if (Monto_Recibido !== undefined && Monto_Recibido !== null) {
+                sets.push('Monto_Recibido = ?');
+                params.push(Number(Monto_Recibido));
+            } else if (Monto !== undefined && Monto !== null) {
+                sets.push('Monto_Recibido = ?');
+                params.push(Number(Monto));
             }
             if (Referencia_Externa !== undefined) {
                 sets.push('Referencia_Externa = ?');
                 params.push(Referencia_Externa);
             }
-            if (Direccion_IP !== undefined) {
-                sets.push('Direccion_IP = ?');
-                params.push(Direccion_IP);
-            }
             if (Descuento !== undefined) {
                 sets.push('Descuento = ?');
                 params.push(Descuento ?? 0.00);
             }
-            if (Estado_Pago !== undefined) {
+            if (Estado_Pago !== undefined && Estado_Pago !== 'Cancelado') {
                 sets.push('Estado_Pago = ?');
                 params.push(normalizeEstadoPago(Estado_Pago));
-            }
-            if (Uuid_local !== undefined) {
-                sets.push('Uuid_local = ?');
-                params.push(Uuid_local);
             }
             if (Sincronizado !== undefined) {
                 sets.push('Sincronizado = ?');
@@ -745,13 +898,29 @@ const Pago = {
                 await conn.query(`UPDATE Pago SET ${sets.join(', ')} WHERE PagoId = ?`, params);
             }
 
-            if (Monto !== undefined && Monto !== null) {
-                const detalles = await conn.query('SELECT DetalleId, MensualidadId FROM Pago_Detalle WHERE PagoId = ?', [id]);
+            const nuevoMonto = Monto !== undefined && Monto !== null
+                ? Number(Monto)
+                : (Monto_Recibido !== undefined && Monto_Recibido !== null ? Number(Monto_Recibido) : null);
+
+            if (nuevoMonto !== null) {
+                const detalles = await conn.query(
+                    'SELECT DetalleId, MensualidadId FROM Pago_Detalle WHERE PagoId = ? ORDER BY DetalleId ASC',
+                    [id]
+                );
                 if (detalles.length > 0) {
-                    const montoPorDetalle = parseFloat((parseFloat(Monto) / detalles.length).toFixed(2));
-                    await conn.query('UPDATE Pago_Detalle SET Monto_Abonado = ? WHERE PagoId = ?', [montoPorDetalle, id]);
-                    for (const d of detalles) {
-                        await conn.query('UPDATE Mensualidad SET Monto = ? WHERE MensualidadId = ?', [montoPorDetalle, d.MensualidadId]);
+                    const base = Math.floor((nuevoMonto / detalles.length) * 100) / 100;
+                    const ultimo = Number((nuevoMonto - base * (detalles.length - 1)).toFixed(2));
+                    for (let i = 0; i < detalles.length; i++) {
+                        const d = detalles[i];
+                        const montoDetalle = i === detalles.length - 1 ? ultimo : base;
+                        await conn.query(
+                            'UPDATE Pago_Detalle SET Monto_Abonado = ? WHERE DetalleId = ?',
+                            [montoDetalle, d.DetalleId]
+                        );
+                        await conn.query(
+                            'UPDATE Mensualidad SET Monto = ? WHERE MensualidadId = ?',
+                            [montoDetalle, d.MensualidadId]
+                        );
                     }
                 }
             }

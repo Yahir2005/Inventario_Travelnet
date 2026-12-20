@@ -11,6 +11,7 @@
                 <th scope="col">TorreId</th>
                 <th scope="col">Nombre</th>
                 <th scope="col">Ubicación</th>
+                <th scope="col">Coordenadas</th>
                 <th scope="col" class="text-center">Acciones</th>
             </tr>
         </thead>
@@ -20,6 +21,15 @@
                     <th scope="row">{{ torre.TorreId }}</th>
                     <td class="fw-bold">{{ torre.Nombre }}</td>
                     <td>{{ torre.Ubicacion || 'Sin ubicación' }}</td>
+                    <td>
+                        @if (torre.Latitud && torre.Longitud) {
+                            <a [href]="'https://maps.google.com?q=' + torre.Latitud + ',' + torre.Longitud" target="_blank" class="text-decoration-none small">
+                                📍 {{ torre.Latitud }}, {{ torre.Longitud }}
+                            </a>
+                        } @else {
+                            <span class="text-muted small">Sin GPS</span>
+                        }
+                    </td>
                     <td class="text-center">
                         @if (esAdmin) {
                             <button type="button" class="btn btn-primary btn-sm" (click)="editarTorre(torre)">Editar</button>
@@ -30,7 +40,7 @@
                 </tr>
             } @empty {
                 <tr>
-                    <td colspan="4" class="text-center py-4">
+                    <td colspan="5" class="text-center py-4">
                         @if (loading()) {
                             <div class="spinner-border text-primary" role="status">
                                 <span class="visually-hidden">Cargando...</span>

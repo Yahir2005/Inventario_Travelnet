@@ -22,11 +22,13 @@
   <input type="tel" class="form-control" id="Telefono" name="Telefono" [(ngModel)]="usuario.Telefono" placeholder="23385247972" required>
 </div>
     <div class="mb-3">
-     <select class="form-select" id="Ocupacion" name="Ocupacion" [(ngModel)]="usuario.Ocupacion" aria-label="Default select example" required>
-        <option value="" disabled selected>Selecciona una ocupación...</option>
+     <label for="Ocupacion" class="form-label">Rol del Usuario</label>
+     <select class="form-select" id="Ocupacion" name="Ocupacion" [(ngModel)]="usuario.Ocupacion" aria-label="Rol del usuario" required>
+        <option value="" disabled selected>Selecciona un rol...</option>
         <option value="Administrador">Administrador</option>
         <option value="Instalador">Instalador</option>
         <option value="Mostrador">Mostrador</option>
+        <option value="Cliente">Cliente</option>
     </select>
     </div>
 <button type="submit" class="btn btn-primary">Guardar</button>

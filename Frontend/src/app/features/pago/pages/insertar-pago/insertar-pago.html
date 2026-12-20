@@ -62,9 +62,22 @@
       </div>
 
       @if (pago.Tipo_Pago !== 'Efectivo') {
-        <div class="mb-4">
-          <label class="form-label">Número de cuenta</label>
-          <input type="text" class="form-control" name="Numero_cuenta" [(ngModel)]="pago.Numero_cuenta" placeholder="Cuenta / referencia">
+        <div class="row mb-4">
+          <div class="col-md-6">
+            <label class="form-label">
+              Número de cuenta
+              @if (requiereCuenta(pago.Tipo_Pago)) {
+                <span class="text-danger">*</span>
+              }
+            </label>
+            <input type="text" class="form-control" name="Numero_cuenta" [(ngModel)]="pago.Numero_cuenta"
+                   [required]="requiereCuenta(pago.Tipo_Pago)" placeholder="Cuenta bancaria / CLABE">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label">Referencia Externa / Folio (Opcional)</label>
+            <input type="text" class="form-control" name="Referencia_Externa" [(ngModel)]="pago.Referencia_Externa"
+                   placeholder="Folio de rastreo, cheque o comprobante">
+          </div>
         </div>
       }
 

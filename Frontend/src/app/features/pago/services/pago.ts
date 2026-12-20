@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, from } from 'rxjs';
-import { tap, catchError } from 'rxjs/operators';
+import { switchMap, catchError } from 'rxjs/operators';
 import { Pago, PagoDetallado, PagoForm } from '../models/pago.model';
 import { CorteCaja } from '../models/corte-caja.model';
 import { AppDB } from '../../../db/app.db';
@@ -30,9 +30,16 @@ export class PagoService {
    */
   getPagos(): Observable<PagoDetallado[]> {
     return this.http.get<PagoDetallado[]>(this.apiUrl).pipe(
-      tap(async (pagos) => {
-        await this.db.cachePagos.clear();
-        await this.db.cachePagos.bulkAdd(pagos);
+      switchMap(async (pagos) => {
+        try {
+          await this.db.transaction('rw', this.db.cachePagos, async () => {
+            await this.db.cachePagos.clear();
+            await this.db.cachePagos.bulkAdd(pagos);
+          });
+        } catch (cacheErr) {
+          console.warn('No se pudo actualizar cachePagos:', cacheErr);
+        }
+        return pagos;
       }),
       catchError(() => {
         console.warn('Sin red. Recuperando lista de pagos desde IndexedDB.');
@@ -65,6 +72,11 @@ export class PagoService {
   /** Procesa un pago mediante el procedimiento almacenado del servidor */
   procesarPagoSP(datos: any): Observable<any> {
     return this.http.post<any>(`${this.apiUrl}/procesar`, datos);
+  }
+
+  /** Cancela un pago mediante el procedimiento almacenado del servidor */
+  cancelarPagoSP(datos: { PagoId: number; MotivoId?: number; Observaciones?: string }): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/cancelar`, datos);
   }
 
   /** Actualiza los datos de un pago existente */

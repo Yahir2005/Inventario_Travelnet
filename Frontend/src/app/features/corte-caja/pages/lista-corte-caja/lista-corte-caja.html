@@ -20,7 +20,8 @@
             <th scope="col">Corte ID</th>
             <th scope="col">Nombre Usuario</th>
             <th scope="col">Autorizó</th>
-            <th scope="col">Monto Corte</th>
+            <th scope="col">Monto Calculado</th>
+            <th scope="col">Monto Declarado</th>
             <th scope="col">Fecha Corte</th>
             <th scope="col" class="text-center">Pagos Incluidos</th>
             <th scope="col">Acciones</th>
@@ -32,7 +33,8 @@
               <th scope="row">#{{corte.CorteId}}</th>
               <td>{{ corte.Nombre_Usuario || 'Desconocido' }}</td>
               <td>{{ corte.Autorizador }}</td>
-              <td class="text-success fw-bold">${{ corte.MontoTotal | number:'1.2-2' }}</td>
+              <td class="text-success fw-bold">${{ (corte.MontoTotal_Calculado ?? corte.MontoTotal) | number:'1.2-2' }}</td>
+              <td class="fw-bold">${{ (corte.MontoTotal_Declarado ?? corte.MontoTotal) | number:'1.2-2' }}</td>
               <td>{{ corte.FechaCorte | date:'dd/MM/yyyy HH:mm' }}</td>
               <td class="text-center">
                   <span class="badge text-bg-primary">
@@ -50,7 +52,7 @@
             </tr>
           } @empty {
               <tr>
-              <td colspan="7" class="text-center py-5 text-muted">
+              <td colspan="8" class="text-center py-5 text-muted">
                 @if (loading()) {
                   <div class="spinner-border text-primary" role="status"></div>
                 } @else {
@@ -142,8 +144,8 @@
               <p class="mb-0"><strong>Fecha:</strong> {{ corteSeleccionado.FechaCorte | date:'dd/MM/yyyy hh:mm a' }}</p>
             </div>
             <div class="col-md-6 text-md-end">
-              <p class="text-muted mb-0">Total del Corte</p>
-              <h3 class="text-success fw-bold">${{ corteSeleccionado.MontoTotal | number:'1.2-2' }}</h3>
+              <p class="text-muted mb-0">Total Calculado: <strong class="text-success">${{ (corteSeleccionado.MontoTotal_Calculado ?? corteSeleccionado.MontoTotal) | number:'1.2-2' }}</strong></p>
+              <p class="text-muted mb-0">Total Declarado: <strong class="text-primary">${{ (corteSeleccionado.MontoTotal_Declarado ?? corteSeleccionado.MontoTotal) | number:'1.2-2' }}</strong></p>
             </div>
           </div>
 

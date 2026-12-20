@@ -66,6 +66,7 @@ export class ListaPago implements OnInit {
   // Variables de control para el modal de Corte de Caja
   mostrarModalCorte = false;
   totalCorteCaja = 0;
+  montoDeclaradoCorte: number | null = null;
   pagosDelCorte: any[] = [];
   
   authAdmin = { Usuario: '', Password: '' };
@@ -115,6 +116,7 @@ export class ListaPago implements OnInit {
     UsuarioId: null,
     Tipo_Pago: 'Efectivo',
     Numero_cuenta: '',
+    Referencia_Externa: '',
     Descuento: null,
     Monto: null,
     Estado_Pago: 'Completado',
@@ -123,6 +125,10 @@ export class ListaPago implements OnInit {
     Cantidad_Meses: 1,
     Concepto: ''
   };
+
+  requiereCuenta(tipo: string): boolean {
+    return ['Transferencia', 'Cheque', 'Paypal', 'MercadoPago'].includes(tipo);
+  }
 
   esAdmin: boolean =false;
   exportando = signal(false);
@@ -153,8 +159,12 @@ export class ListaPago implements OnInit {
   verificarPermisos(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = (usuario.Ocupacion === 'Administrador');
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
+      } catch {
+        this.esAdmin = false;
+      }
     }
   }
 
@@ -167,30 +177,54 @@ export class ListaPago implements OnInit {
   }
 
   /** Consulta los pagos en efectivo pendientes de corte del usuario actual y abre el modal de Corte de Caja */
-  prepararCorteCaja(){
+  async prepararCorteCaja(){
     const miUsuarioId = this.obtenerUsuarioActual();
     this.totalCorteCaja = 0;
     this.pagosDelCorte = [];
     this.authAdmin = { Usuario: '', Password: '' };
     this.errorAuth = '';
 
+    // Si hay cobros encolados en modo offline y ya hay conexión, sincronizarlos antes de calcular el corte
+    if (this.syncService.estaEnLinea()) {
+      try {
+        await this.syncService.sincronizarTodo();
+      } catch (_) {
+        // Continuar si la sincronización falla
+      }
+    }
+
     this.pagoService.getPagosPendientesCorte(miUsuarioId).subscribe({
       next: (pagosPendientes) => {
         this.pagosDelCorte = pagosPendientes || [];
         this.totalCorteCaja = this.pagosDelCorte.reduce((acc, p) => acc + (Number(p.Monto) || 0), 0);
+        this.montoDeclaradoCorte = this.totalCorteCaja;
         this.mostrarModalCorte = true;
       },
       error: () => {
         const hoyISO = this.obtenerFechaLocalISO();
-        this.pagosDelCorte = this.pagos().filter(p => {
-          if (!p.Fecha_Pago || !p.Pago_UsuarioId) return false;
+        let filtrados = this.pagos().filter(p => {
+          if (!p.Fecha_Pago) return false;
           const fechaPagoStr = this.obtenerFechaLocalISO(new Date(p.Fecha_Pago));
+          const mismoUsuario = !miUsuarioId || this.esAdmin || Number(p.Pago_UsuarioId) === miUsuarioId;
           return (fechaPagoStr === hoyISO) &&
-                 (Number(p.Pago_UsuarioId) === miUsuarioId) &&
-                 (p.Tipo_Pago === 'Efectivo') &&
-                 (p.Estado_Pago === 'Completado');
+                 mismoUsuario &&
+                 (p.Tipo_Pago === 'Efectivo' || !p.Tipo_Pago) &&
+                 (p.Estado_Pago !== 'Cancelado') &&
+                 (p.Concepto_Ultimo_Pago !== 'Mensualidad Migración');
         });
+        if (filtrados.length === 0 && miUsuarioId) {
+          filtrados = this.pagos().filter(p => {
+            if (!p.Fecha_Pago) return false;
+            const fechaPagoStr = this.obtenerFechaLocalISO(new Date(p.Fecha_Pago));
+            return (fechaPagoStr === hoyISO) &&
+                   (p.Tipo_Pago === 'Efectivo' || !p.Tipo_Pago) &&
+                   (p.Estado_Pago !== 'Cancelado') &&
+                   (p.Concepto_Ultimo_Pago !== 'Mensualidad Migración');
+          });
+        }
+        this.pagosDelCorte = filtrados;
         this.totalCorteCaja = this.pagosDelCorte.reduce((acc, p) => acc + (Number(p.Monto) || 0), 0);
+        this.montoDeclaradoCorte = this.totalCorteCaja;
         this.mostrarModalCorte = true;
       }
     });
@@ -211,7 +245,7 @@ export class ListaPago implements OnInit {
 
         const usuarioAdmin = respuesta.user;
 
-          if (usuarioAdmin && usuarioAdmin.Ocupacion === 'Administrador') {
+          if (usuarioAdmin && (usuarioAdmin.Ocupacion === 'Administrador' || usuarioAdmin.Rol === 'Administrador')) {
             this.cerrarModalCorte();
             this.ejecutarCorte(usuarioAdmin.Nombre, imprimir);
             
@@ -574,20 +608,18 @@ export class ListaPago implements OnInit {
 
   /** Registra un nuevo cobro desde el modal rápido; si no hay red, lo guarda en la cola offline */
   async registrarPago() {
-    if (!this.formPago.Monto || this.formPago.Monto <= 0) {
-      const confirmar = confirm('Estás a punto de efectuar un pago con cantidad cero. ¿Deseas continuar?');
-      if(!confirmar){
-        return;
-      }
-    }
-
-    if (this.formPago.Tipo_Pago !== 'Efectivo' && !this.formPago.Numero_cuenta) {
-      alert('Indica el número de cuenta para este tipo de pago.');
+    if (this.formPago.Monto === null || this.formPago.Monto === undefined || Number(this.formPago.Monto) <= 0) {
+      alert('El monto es obligatorio y debe ser mayor a 0.');
       return;
     }
 
-    if (!this.formPago.Uuid_local && typeof crypto !== 'undefined' && crypto.randomUUID) {
-      this.formPago.Uuid_local = crypto.randomUUID();
+    if (this.requiereCuenta(this.formPago.Tipo_Pago) && !this.formPago.Numero_cuenta) {
+      alert('Indica el número de cuenta para este método de pago.');
+      return;
+    }
+
+    if (!this.formPago.Uuid_local) {
+      this.formPago.Uuid_local = this.syncService.generarUuid('pago');
     }
 
     this.cargando.set(true);
@@ -611,11 +643,11 @@ export class ListaPago implements OnInit {
       },
       error: async (err) => {
         console.error('Error al registrar el pago', err);
-        if (err.status === 0 || err.status >= 500) {
+        if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
           await this.guardarPagoModalOffline();
         } else {
           this.cargando.set(false);
-          alert('Ocurrió un error al registrar el pago.');
+          alert(err?.error?.error || 'Ocurrió un error al registrar el pago.');
         }
       }
     });
@@ -787,14 +819,20 @@ export class ListaPago implements OnInit {
     }
 
     const cantidadDefault = pago.Modalidad_Servicio ? (this.modalidadMesesMap[pago.Modalidad_Servicio] || 1) : 1;
+    let montoSugerido: number | null = null;
+    if (pago.Precio_Tarifa) {
+      const precioMensual = Number(pago.Precio_Tarifa) / cantidadDefault;
+      montoSugerido = Number((precioMensual * cantidadDefault).toFixed(2));
+    }
 
     this.formPago = {
       InstalacionId: pago.InstalacionId,
       UsuarioId: this.obtenerUsuarioActual(),
       Tipo_Pago: 'Efectivo',
       Numero_cuenta: '',
+      Referencia_Externa: '',
       Descuento: null,
-      Monto: null,
+      Monto: montoSugerido,
       Estado_Pago: 'Completado',
       Mes: mesInicio,
       Anio: anioInicio,
@@ -834,8 +872,23 @@ export class ListaPago implements OnInit {
   private obtenerUsuarioActual(): number | null {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      return usuario.UsuarioId ?? null;
+      try {
+        const usuario = JSON.parse(usuarioString);
+        const id = usuario.UsuarioId ?? usuario.id ?? null;
+        if (id) return Number(id);
+      } catch (_) {}
+    }
+    const token = localStorage.getItem('token');
+    if (token) {
+      try {
+        const partes = token.split('.');
+        if (partes.length === 3) {
+          const base64Url = partes[1].replace(/-/g, '+').replace(/_/g, '/');
+          const base64 = base64Url.padEnd(Math.ceil(base64Url.length / 4) * 4, '=');
+          const payload = JSON.parse(atob(base64));
+          if (payload.id) return Number(payload.id);
+        }
+      } catch (_) {}
     }
     return null;
   }
@@ -844,13 +897,16 @@ export class ListaPago implements OnInit {
   ejecutarCorte(autorizador: string, imprimir: boolean = true) {
     this.cargandoAuth = true;
 
-    const usuarioLocalStorage = JSON.parse(localStorage.getItem('usuario') || '{}');
-    const miUsuarioId = usuarioLocalStorage.UsuarioId;
+    const miUsuarioId = this.obtenerUsuarioActual();
+
+    const montoDeclarado = this.montoDeclaradoCorte !== null && this.montoDeclaradoCorte !== undefined && this.montoDeclaradoCorte >= 0
+      ? Number(this.montoDeclaradoCorte)
+      : this.totalCorteCaja;
 
     const payloadCorte = {
       UsuarioId: miUsuarioId,
       Autorizador: autorizador,
-      MontoTotal_Declarado: this.totalCorteCaja,
+      MontoTotal_Declarado: montoDeclarado,
       MontoTotal_Calculado: this.totalCorteCaja,
       MontoTotal: this.totalCorteCaja,
       PagoIds: this.pagosDelCorte.map(p => p.PagoId).filter(Boolean),

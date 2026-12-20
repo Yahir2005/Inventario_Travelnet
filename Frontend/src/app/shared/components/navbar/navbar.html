@@ -30,38 +30,21 @@
                 <li class="nav-item dropdown" *ngIf="esAdmin">
                     <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownTorres" role="button"
                         data-bs-toggle="dropdown" aria-expanded="false">
-                        Torres
+                        Torres, OTL y Planes
                     </a>
                     <ul class="dropdown-menu" aria-labelledby="navbarDropdownTorres">
                         <li><a class="dropdown-item" routerLink="/Torre/listar-torres" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Listar Torres</a></li>
                         <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" routerLink="/Torre/insertar-torre" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar Torres</a></li>
-                        
-                    </ul>
-                </li>
-
-                <li class="nav-item dropdown" *ngIf="esAdmin">
-                    <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownOLT" role="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                        OLT
-                    </a>
-                    <ul class="dropdown-menu" aria-labelledby="navbarDropdownOLT">
                         <li><a class="dropdown-item" routerLink="/OLT/lista-olts" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Listar OLT</a></li>
                         <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" routerLink="/OLT/insertar-olt" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar OLT</a></li>
-                        
-                    </ul>
-                </li>
-
-                <li class="nav-item dropdown" *ngIf="esAdmin">
-                    <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownPlanes" role="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                        Planes
-                    </a>
-                    <ul class="dropdown-menu" aria-labelledby="navbarDropdownPlanes">
                         <li><a class="dropdown-item" routerLink="/plan" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Listar Planes</a></li>
                         <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" routerLink="/Torre/insertar-torre" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar Torres</a></li>
+                        <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item" routerLink="/plan/insertar-plan" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar Plan</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" routerLink="/OLT/insertar-olt" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar OLT</a></li>
+                        <li><hr class="dropdown-divider"></li>
                     </ul>
                 </li>
 
@@ -109,18 +92,6 @@
                         <li><a class="dropdown-item" routerLink="/instalacion" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Listar Instalaciones</a></li>
                         <li><hr class="dropdown-divider"></li>
                         <li><a class="dropdown-item" routerLink="/instalacion/insertar-instalacion" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Registrar Instalaciones</a></li>
-                    </ul>
-                </li>
-
-                <li class="nav-item dropdown" *ngIf=" esAdmin">
-                    <a class="nav-link dropdown-toggle" href="#" id="navbarDropdownImagenes" role="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                        Imagen Clientes
-                    </a>
-                    <ul class="dropdown-menu" aria-labelledby="navbarDropdownImagenes">
-                        <li><a class="dropdown-item" routerLink="/cliente" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Listar Imagenes cliente</a></li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" routerLink="/imagen-instalacion/insertar-imagen-instalacion" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Agregar Imagen cliente</a></li>
                     </ul>
                 </li>
             </ul>

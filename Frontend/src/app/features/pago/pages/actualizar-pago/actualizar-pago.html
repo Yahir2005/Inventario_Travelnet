@@ -11,8 +11,8 @@
     <form (ngSubmit)="guardarCambios()" #formPago="ngForm">
 
       <div class="row mb-3">
-        <div class="col-md-6">
-          <label class="form-label fw-bold">Tipo de Pago</label>
+        <div class="col-md-4">
+          <label class="form-label fw-bold">Método de Pago</label>
           <select class="form-select" name="Tipo_Pago" [(ngModel)]="form.Tipo_Pago" required>
             @for (tipo of tiposPago; track tipo) {
               <option [value]="tipo">{{ tipo }}</option>
@@ -20,12 +20,20 @@
           </select>
         </div>
 
-        <div class="col-md-6">
-          <label class="form-label fw-bold">Número de Cuenta / Referencia</label>
+        <div class="col-md-4">
+          <label class="form-label fw-bold">Número de Cuenta</label>
           <input type="text" class="form-control" name="Numero_cuenta"
             [(ngModel)]="form.Numero_cuenta"
             [disabled]="form.Tipo_Pago === 'Efectivo'"
-            placeholder="Solo para pagos distintos de efectivo">
+            placeholder="Cuenta / CLABE">
+        </div>
+
+        <div class="col-md-4">
+          <label class="form-label fw-bold">Referencia Externa</label>
+          <input type="text" class="form-control" name="Referencia_Externa"
+            [(ngModel)]="form.Referencia_Externa"
+            [disabled]="form.Tipo_Pago === 'Efectivo'"
+            placeholder="Folio o comprobante">
         </div>
       </div>
 

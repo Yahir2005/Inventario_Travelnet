@@ -22,7 +22,6 @@ var jwt = require('jsonwebtoken');
 var jwtConfig = require('./src/config/jwt');
 
 var indexRouter = require('./routes/index');
-var usersRouter = require('./routes/users');
 var getDbPool = require('./src/config/database');
 var usuarioRouter = require('./routes/Usuario');
 var clienteRouter = require('./routes/Cliente');
@@ -38,6 +37,8 @@ var PagoMesCanceladoRouter = require('./routes/PagoMesCancelado');
 var corteCajaRouter = require('./routes/CorteCaja');
 var planRouter = require('./routes/Plan');
 var infraestructuraRouter = require('./routes/Infraestructura');
+var servicioRouter = require('./routes/Servicio');
+var bonificacionRouter = require('./routes/Bonificacion');
 var app = express();
 
 // Convierte automáticamente los números enteros gigantes (BigInt) de MariaDB a texto al enviarlos por JSON
@@ -49,7 +50,23 @@ app.set('view engine', 'pug');
 
 // Middlewares globales: registro de peticiones en consola, CORS para Angular y límite de 50MB para imágenes Base64
 app.use(logger('dev'));
-app.use(cors({ origin:['http://localhost:4200', 'http://localhost:8080', 'http://127.0.0.1:8080']}));
+const defaultCorsOrigins = [
+  'http://localhost:4200',
+  'http://127.0.0.1:4200',
+  'http://localhost',
+  'http://127.0.0.1',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080'
+];
+const corsOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(',').map(origin => origin.trim()).filter(Boolean)
+  : defaultCorsOrigins;
+
+app.use(cors({
+  origin: corsOrigins,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: false, limit: '50mb' }));
 app.use(cookieParser());
@@ -68,10 +85,13 @@ app.use(function(req, res, next) {
   }
 
   const authHeader = req.headers['authorization'];
-  if (authHeader) {
-    const token = authHeader.split(' ')[1]; 
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return res.status(401).json({ error: 'Token inválido o expirado' });
+    }
     try {
-      const decoded = jwt.verify(token, jwtConfig.getSecret()); 
+      const decoded = jwt.verify(token, jwtConfig.getSecret(), { algorithms: ['HS256'] });
       req.user = decoded;
       req.db = getDbPool(decoded.rol); 
       return next();
@@ -85,7 +105,6 @@ app.use(function(req, res, next) {
 
 // Registro de los módulos de rutas de la API REST
 app.use('/', indexRouter);
-app.use('/users', usersRouter);
 app.use('/api/usuarios',usuarioRouter);
 app.use('/api/cliente',clienteRouter);
 app.use('/api/instalacion',instalacionRouter);
@@ -103,6 +122,10 @@ app.use('/api/corteCaja',corteCajaRouter);
 app.use('/api/CorteCaja',corteCajaRouter);
 app.use('/api/plan',planRouter);
 app.use('/api/infraestructura',infraestructuraRouter);
+app.use('/api/servicio',servicioRouter);
+app.use('/api/servicios',servicioRouter);
+app.use('/api/bonificacion',bonificacionRouter);
+app.use('/api/bonificaciones',bonificacionRouter);
 
 // 404 handler para rutas no encontradas
 app.use(function(req, res, next) {

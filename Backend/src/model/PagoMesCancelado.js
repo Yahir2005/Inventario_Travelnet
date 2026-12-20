@@ -85,89 +85,136 @@ const PagoMesCancelado = {
     },
 
     /**
-     * Registra la cancelación de un pago:
-     * 1. Localiza el `PagoId` (directamente o a través de `MensualidadId`).
-     * 2. Marca el pago como `'Cancelado'` en la tabla `Pago`.
-     * 3. Inserta o actualiza el registro de auditoría en `Cancelacion_Pago`.
+     * Registra la cancelación de un pago usando una conexión dedicada (`db.getConnection()`):
+     * 1. Localiza el `PagoId` y rechaza con `409 Conflict` si el pago ya pertenece a un `Corte_Pago`.
+     * 2. Ejecuta `sp_CancelarPago` y lee sus variables `@p_...` en la misma conexión.
+     * 3. Si el SP no está disponible por permisos, ejecuta el respaldo dentro de una transacción explícita.
      */
     create: async (db, data) => {
         const { PagoId, MensualidadId, UsuarioId, MotivoId, Motivo, Observaciones } = data;
-
-        let targetPagoId = PagoId || null;
-        if (!targetPagoId && MensualidadId) {
-            const pdRows = await db.query(
-                'SELECT PagoId FROM Pago_Detalle WHERE MensualidadId = ? ORDER BY DetalleId DESC LIMIT 1',
-                [MensualidadId]
-            );
-            if (pdRows.length > 0) {
-                targetPagoId = pdRows[0].PagoId;
-            }
-        }
-
-        if (!targetPagoId) {
-            throw new Error('PagoId (o una MensualidadId con pago asociado) es requerido para registrar la cancelación.');
-        }
-
-        let targetUsuarioId = UsuarioId || null;
-        if (!targetUsuarioId) {
-            const pRows = await db.query('SELECT UsuarioId FROM Pago WHERE PagoId = ?', [targetPagoId]);
-            targetUsuarioId = pRows[0]?.UsuarioId || 1;
-        }
-
-        const resolvedMotivoId = await resolveMotivoId(db, MotivoId, Motivo || Observaciones);
-        const obs = Observaciones !== undefined ? Observaciones : (Motivo || null);
+        const conn = await db.getConnection();
+        let inManualTx = false;
 
         try {
-            await db.query('UPDATE Pago SET Estado_Pago = ? WHERE PagoId = ?', ['Cancelado', targetPagoId]);
-        } catch (err) {
-            if (!isTableAccessDenied(err)) throw err;
-        }
-
-        const existingCancelacion = await db.query(
-            'SELECT CancelacionId FROM Cancelacion_Pago WHERE PagoId = ? LIMIT 1',
-            [targetPagoId]
-        );
-
-        let cancelacionId;
-        if (existingCancelacion.length > 0) {
-            cancelacionId = Number(existingCancelacion[0].CancelacionId);
-            try {
-                await db.query(
-                    `UPDATE Cancelacion_Pago
-                     SET UsuarioId = ?, MotivoId = ?, Observaciones = ?, Fecha_Cancelacion = CURRENT_TIMESTAMP
-                     WHERE CancelacionId = ?`,
-                    [targetUsuarioId, resolvedMotivoId, obs, cancelacionId]
+            let targetPagoId = PagoId || null;
+            if (!targetPagoId && MensualidadId) {
+                const pdRows = await conn.query(
+                    'SELECT PagoId FROM Pago_Detalle WHERE MensualidadId = ? ORDER BY DetalleId DESC LIMIT 1',
+                    [MensualidadId]
                 );
-            } catch (err) {
-                if (!isTableAccessDenied(err)) throw err;
+                if (pdRows.length > 0) {
+                    targetPagoId = pdRows[0].PagoId;
+                }
             }
-        } else {
-            const result = await db.query(
-                'INSERT INTO Cancelacion_Pago (PagoId, UsuarioId, MotivoId, Observaciones) VALUES (?, ?, ?, ?)',
-                [targetPagoId, targetUsuarioId, resolvedMotivoId, obs]
-            );
-            cancelacionId = Number(result.insertId);
-        }
 
-        return await PagoMesCancelado.findByPk(db, cancelacionId);
+            if (!targetPagoId) {
+                const err = new Error('PagoId (o una MensualidadId con pago asociado) es requerido para registrar la cancelación.');
+                err.status = 400;
+                throw err;
+            }
+
+            const enCorte = await conn.query(
+                'SELECT CorteId FROM Corte_Pago WHERE PagoId = ? LIMIT 1',
+                [targetPagoId]
+            );
+            if (enCorte.length > 0) {
+                const err = new Error('No se puede cancelar un pago que ya pertenece a un Corte de Caja.');
+                err.status = 409;
+                throw err;
+            }
+
+            let targetUsuarioId = UsuarioId || null;
+            if (!targetUsuarioId) {
+                const pRows = await conn.query('SELECT UsuarioId FROM Pago WHERE PagoId = ?', [targetPagoId]);
+                targetUsuarioId = pRows[0]?.UsuarioId || 1;
+            }
+
+            const resolvedMotivoId = await resolveMotivoId(conn, MotivoId, Motivo || Observaciones);
+            const obs = Observaciones !== undefined ? Observaciones : (Motivo || null);
+
+            let spSucceeded = false;
+            try {
+                await conn.query(
+                    'CALL sp_CancelarPago(?, ?, ?, ?, @p_CodigoResultado, @p_Mensaje)',
+                    [targetPagoId, targetUsuarioId, resolvedMotivoId, obs]
+                );
+                const [outRow] = await conn.query(
+                    'SELECT @p_CodigoResultado AS CodigoResultado, @p_Mensaje AS Mensaje'
+                );
+                if (outRow && outRow.CodigoResultado && outRow.CodigoResultado !== 'EXITO' && outRow.CodigoResultado !== 'YA_CANCELADO') {
+                    const err = new Error(outRow.Mensaje || outRow.CodigoResultado);
+                    err.status = 409;
+                    throw err;
+                }
+                spSucceeded = true;
+            } catch (spErr) {
+                if (spErr.status || (!isTableAccessDenied(spErr) && !/PROCEDURE.*does not exist/i.test(spErr.message))) {
+                    throw spErr;
+                }
+            }
+
+            let cancelacionId;
+            if (!spSucceeded) {
+                await conn.beginTransaction();
+                inManualTx = true;
+
+                try {
+                    await conn.query('UPDATE Pago SET Estado_Pago = ? WHERE PagoId = ?', ['Cancelado', targetPagoId]);
+                } catch (err) {
+                    if (!isTableAccessDenied(err)) throw err;
+                }
+
+                const existingCancelacion = await conn.query(
+                    'SELECT CancelacionId FROM Cancelacion_Pago WHERE PagoId = ? LIMIT 1',
+                    [targetPagoId]
+                );
+
+                if (existingCancelacion.length > 0) {
+                    cancelacionId = Number(existingCancelacion[0].CancelacionId);
+                    await conn.query(
+                        `UPDATE Cancelacion_Pago 
+                         SET UsuarioId = ?, MotivoId = ?, Observaciones = ?, Fecha_Cancelacion = CURRENT_TIMESTAMP
+                         WHERE CancelacionId = ?`,
+                        [targetUsuarioId, resolvedMotivoId, obs, cancelacionId]
+                    );
+                } else {
+                    const result = await conn.query(
+                        'INSERT INTO Cancelacion_Pago (PagoId, UsuarioId, MotivoId, Observaciones) VALUES (?, ?, ?, ?)',
+                        [targetPagoId, targetUsuarioId, resolvedMotivoId, obs]
+                    );
+                    cancelacionId = Number(result.insertId);
+                }
+
+                await conn.commit();
+                inManualTx = false;
+            } else {
+                const existingCancelacion = await conn.query(
+                    'SELECT CancelacionId FROM Cancelacion_Pago WHERE PagoId = ? LIMIT 1',
+                    [targetPagoId]
+                );
+                cancelacionId = existingCancelacion.length > 0 ? Number(existingCancelacion[0].CancelacionId) : null;
+            }
+
+            return cancelacionId ? await PagoMesCancelado.findByPk(db, cancelacionId) : null;
+        } catch (error) {
+            if (inManualTx) {
+                await conn.rollback();
+            }
+            throw error;
+        } finally {
+            conn.release();
+        }
     },
 
     /**
-     * Actualiza el motivo o las observaciones de una cancelación existente.
+     * Actualiza únicamente el motivo o las observaciones de una cancelación existente
+     * (sin permitir alterar `PagoId` ni `UsuarioId` en la bitácora de auditoría).
      */
     update: async (db, id, data) => {
-        const { PagoId, UsuarioId, MotivoId, Motivo, Observaciones } = data;
+        const { MotivoId, Motivo, Observaciones } = data;
         const sets = [];
         const params = [];
 
-        if (PagoId !== undefined) {
-            sets.push('PagoId = ?');
-            params.push(PagoId);
-        }
-        if (UsuarioId !== undefined) {
-            sets.push('UsuarioId = ?');
-            params.push(UsuarioId);
-        }
         if (MotivoId !== undefined || Motivo !== undefined) {
             const resolvedMotivoId = await resolveMotivoId(db, MotivoId, Motivo);
             sets.push('MotivoId = ?');

@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms'; // <--- OBLIGATORIO PARA ngModel
 import { CommonModule } from '@angular/common';
@@ -26,6 +26,8 @@ export class InsertarClienteComponent {
   private syncService = inject(SyncService);
   private router = inject(Router);
 
+  guardando = signal(false);
+
   // Objeto que almacena en tiempo real lo que el usuario escribe en cada caja de texto del formulario
   // gracias a la directiva `[(ngModel)]` en el archivo HTML.
   cliente = {
@@ -36,7 +38,8 @@ export class InsertarClienteComponent {
     Colonia: '',
     Codigo_Postal: '',
     Direccion: '',
-    TipoCliente: 'Fisica'
+    TipoCliente: 'Fisica',
+    Uuid_local: null as string | null
   };
 
   /**
@@ -47,15 +50,23 @@ export class InsertarClienteComponent {
    *    Nueva Instalación llevando el `clienteId` recién creado en la URL.
    */
   async guardarCliente() {
+    if (this.guardando()) return;
+
     if (!this.cliente.Nombre_Cliente || !this.cliente.Telefono) {
       alert('Por favor, ingresa al menos el nombre y el teléfono.');
       return;
+    }
+
+    if (!this.cliente.Uuid_local) {
+      this.cliente.Uuid_local = this.syncService.generarUuid('cli');
     }
 
     const payload = {
       ...this.cliente,
       Calle: this.cliente.Calle || this.cliente.Direccion
     };
+
+    this.guardando.set(true);
 
     // Si el navegador detecta que no hay red, guardamos en la cola Offline
     if (!this.syncService.estaEnLinea()) {
@@ -66,6 +77,7 @@ export class InsertarClienteComponent {
     // Si hay internet, enviamos los datos al servidor mediante POST /api/cliente
     this.clienteService.crearCliente(payload).subscribe({
       next: (respuesta: any) => {
+        this.guardando.set(false);
         alert('Cliente guardado exitosamente');
         const idGenerado = respuesta.ClienteId;
 
@@ -76,12 +88,12 @@ export class InsertarClienteComponent {
       },
       error: async (err) => {
         console.error('Error al guardar:', err);
-        // Si el servidor no respondió por corte de red (status 0) o caída temporal (>= 500),
-        // respaldamos el cliente en modo Offline para no perder la captura.
-        if (err.status === 0 || err.status >= 500) {
+        // Solo respaldar offline ante fallos de red o disponibilidad del servidor
+        if (err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504) {
           await this.guardarClienteOffline(payload);
         } else {
-          alert('Ocurrió un error al intentar guardar el cliente en la base de datos.');
+          this.guardando.set(false);
+          alert(err?.error?.error || 'Ocurrió un error al intentar guardar el cliente en la base de datos.');
         }
       }
     });
@@ -94,11 +106,13 @@ export class InsertarClienteComponent {
   private async guardarClienteOffline(payload: any): Promise<void> {
     try {
       const tempId = await this.syncService.encolarClienteOffline(payload);
+      this.guardando.set(false);
       alert('Sin conexión: Cliente guardado localmente. Se sincronizará en cuanto vuelva la red.');
       this.router.navigate(['instalacion/insertar-instalacion'], {
         queryParams: { clienteId: tempId }
       });
     } catch (error) {
+      this.guardando.set(false);
       console.error('Error guardando cliente offline:', error);
       alert('Error al guardar el cliente localmente.');
     }

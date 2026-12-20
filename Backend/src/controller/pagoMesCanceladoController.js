@@ -9,47 +9,60 @@ const PagoMesCancelado = require('../model/PagoMesCancelado');
  */
 
 /** Obtiene todos los registros de mensualidades canceladas */
-const getAll = async (req,res) => {
+const getAll = async (req, res, next) => {
     try {
         const pagoMesCancelado = await PagoMesCancelado.findAll(req.db);
-        res.json(pagoMesCancelado); 
+        res.json(pagoMesCancelado);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        next(error);
     }
 };
 
 /** Obtiene un registro de cancelación específico por su ID */
-const getById = async (req,res) => {
+const getById = async (req, res, next) => {
     try {
-        const pagoMesCancelado = await PagoMesCancelado.findByPk(req.db,req.params.id);
-        if(!pagoMesCancelado) return res.status(404).json({ error: 'Pago mes cancelado no encontrado'});
+        const pagoMesCancelado = await PagoMesCancelado.findByPk(req.db, req.params.id);
+        if (!pagoMesCancelado) return res.status(404).json({ error: 'Pago mes cancelado no encontrado' });
         res.json(pagoMesCancelado);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
 };
 
 /** Crea un nuevo registro en la bitácora de cancelaciones */
-const create = async (req,res) => {
+const create = async (req, res, next) => {
     try {
-        const pagoMesCancelado = await PagoMesCancelado.create(req.db,req.body);
+        const { PagoId, MensualidadId, MotivoId, Motivo, Observaciones } = req.body || {};
+        const pagoMesCancelado = await PagoMesCancelado.create(req.db, {
+            PagoId,
+            MensualidadId,
+            UsuarioId: Number(req.user.id),
+            MotivoId,
+            Motivo,
+            Observaciones
+        });
         res.status(201).json(pagoMesCancelado);
     } catch (error) {
-        res.status(500).json({ error: error.message});
+        next(error);
     }
-}
+};
 
-/** Actualiza el motivo u observaciones de un registro de cancelación */
-const update = async (req,res) => {
+/** Actualiza el motivo u observaciones de un registro de cancelación (sin alterar PagoId ni UsuarioId) */
+const update = async (req, res, next) => {
     try {
-        const exist = await PagoMesCancelado.findByPk(req.db,req.params.id);
-        if(!exist) return res.status(404).json({ error: 'Pago mes cancelado no encontrado'});
+        const exist = await PagoMesCancelado.findByPk(req.db, req.params.id);
+        if (!exist) return res.status(404).json({ error: 'Pago mes cancelado no encontrado' });
 
-        const pagoMesCanceladoUpdated = await PagoMesCancelado.update(req.db,req.params.id,req.body);
+        const { MotivoId, Motivo, Observaciones } = req.body || {};
+        const pagoMesCanceladoUpdated = await PagoMesCancelado.update(req.db, req.params.id, {
+            MotivoId,
+            Motivo,
+            Observaciones
+        });
         res.json(pagoMesCanceladoUpdated);
     } catch (error) {
-        res.status(500).json({error: error.message})
+        next(error);
     }
-}
+};
 
-module.exports = { getAll,getById,create,update}
+module.exports = { getAll, getById, create, update };

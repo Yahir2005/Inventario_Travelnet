@@ -1,6 +1,8 @@
-var express = require('express');
-var router = express.Router();
-var clienteController = require('../src/controller/clienteController');
+const express = require('express');
+const router = express.Router();
+const clienteController = require('../src/controller/clienteController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
@@ -14,12 +16,13 @@ var clienteController = require('../src/controller/clienteController');
  * - PUT /api/cliente/:id             -> Actualizar datos o estado de un cliente.
  * - DELETE /api/cliente/:id          -> Eliminar un cliente.
  */
-router.get('/lista-detallada',clienteController.getClienteInstallationsList);
+router.get('/lista-detallada', requireRole('Administrador', 'Mostrador', 'Instalador'), clienteController.getClienteInstallationsList);
 
-router.get('/',clienteController.getAll);
-router.get('/:id',clienteController.getById);
-router.post('/',clienteController.create);
-router.put('/:id',clienteController.update);
-router.delete('/:id',clienteController.remove);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), clienteController.getAll);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), clienteController.getById);
+router.post('/', requireRole('Administrador', 'Mostrador', 'Instalador'), clienteController.create);
+router.put('/:id', requireRole('Administrador'), validateIdParam('id'), clienteController.update);
+router.delete('/:id', requireRole('Administrador'), validateIdParam('id'), clienteController.remove);
 
 module.exports = router;
+

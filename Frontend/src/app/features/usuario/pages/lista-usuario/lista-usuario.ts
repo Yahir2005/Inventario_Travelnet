@@ -31,8 +31,12 @@ export class ListaUsuario implements OnInit {
   ngOnInit(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = usuario.Ocupacion === 'Administrador';
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      } catch {
+        this.esAdmin = false;
+      }
     }
     this.loading.set(true);
     this.usuarioService.getUsuarios().subscribe({
@@ -62,7 +66,11 @@ export class ListaUsuario implements OnInit {
 
    this.usuarioService.putUsuario(usuarioTarget.UsuarioId,{Active: nuevoEstado}).subscribe({
     next: () =>{
-        usuarioTarget.Active = nuevoEstado;
+        this.usuario.update(lista =>
+          lista.map(u =>
+            u.UsuarioId === usuarioTarget.UsuarioId ? { ...u, Active: nuevoEstado } : u
+          )
+        );
         alert(`Usuario ${accion}do correctamente.`);
     },
     error: (err) => {

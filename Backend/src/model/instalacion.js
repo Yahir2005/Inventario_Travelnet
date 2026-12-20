@@ -8,6 +8,16 @@
  * ============================================================================
  */
 
+// Helper para extraer coordenadas de un enlace o cadena de maps
+const parseMapsCoords = (val) => {
+    if (!val || typeof val !== 'string') return { lat: null, lng: null };
+    const match = val.match(/([-+]?\d{1,2}(?:\.\d+)?)\s*,\s*([-+]?\d{1,3}(?:\.\d+)?)/);
+    if (match) {
+        return { lat: parseFloat(match[1]), lng: parseFloat(match[2]) };
+    }
+    return { lat: null, lng: null };
+};
+
 // Consulta SQL base que une `Instalacion` con su tarifa (`Plan_Tarifa`), `Plan` e `Infraestructura`
 const SELECT_INSTALACION_BASE = `
     SELECT
@@ -20,7 +30,10 @@ const SELECT_INSTALACION_BASE = `
         CASE WHEN inf.Tipo = 'OLT' THEN inf.InfraestructuraId ELSE NULL END AS OLTId,
         CASE WHEN inf.Tipo = 'Torre' THEN inf.InfraestructuraId ELSE NULL END AS TorreId,
         i.LocalidadId,
-        i.Ubicacion_Maps,
+        i.Latitud,
+        i.Longitud,
+        i.Url_Maps,
+        COALESCE(i.Url_Maps, IF(i.Latitud IS NOT NULL AND i.Longitud IS NOT NULL, CONCAT('https://maps.google.com?q=', i.Latitud, ',', i.Longitud), NULL)) AS Ubicacion_Maps,
         i.Nombre_Wifi,
         i.Password_Wifi,
         i.Active,
@@ -37,7 +50,9 @@ const SELECT_INSTALACION_BASE = `
         inf.Nombre AS Nombre_Infraestructura,
         pl.Nombre AS Plan,
         pl.Velocidad_Mbps,
-        pt.Modalidad AS Modalidad_Servicio,
+        pt.Nombre_Modalidad AS Modalidad_Servicio,
+        pt.Nombre_Modalidad AS Modalidad,
+        pt.Duracion_Meses,
         pt.Precio AS Precio_Tarifa
     FROM Instalacion i
     LEFT JOIN Plan_Tarifa pt ON i.TarifaId = pt.TarifaId
@@ -56,16 +71,16 @@ const resolveTarifaId = async (db, data) => {
     }
 
     const planRef = data.PlanId || data.Plan;
-    const modalidad = data.Modalidad || data.Modalidad_Servicio || 'Mensual';
+    const modalidad = data.Modalidad || data.Modalidad_Servicio || data.Nombre_Modalidad || 'Mensual';
 
     if (planRef) {
         const exactRows = await db.query(
             `SELECT pt.TarifaId
              FROM Plan_Tarifa pt
              INNER JOIN Plan p ON pt.PlanId = p.PlanId
-             WHERE (p.PlanId = ? OR p.Nombre = ?) AND pt.Modalidad = ?
+             WHERE (p.PlanId = ? OR p.Nombre = ?) AND (pt.Nombre_Modalidad = ? OR pt.TarifaId = ?)
              LIMIT 1`,
-            [planRef, planRef, modalidad]
+            [planRef, planRef, modalidad, Number(modalidad) || 0]
         );
         if (exactRows.length > 0) {
             return exactRows[0].TarifaId;
@@ -130,7 +145,10 @@ const Instalacion = {
                 CASE WHEN inf.Tipo = 'OLT' THEN inf.InfraestructuraId ELSE NULL END AS OLTId,
                 CASE WHEN inf.Tipo = 'Torre' THEN inf.InfraestructuraId ELSE NULL END AS TorreId,
                 i.LocalidadId,
-                i.Ubicacion_Maps,
+                i.Latitud,
+                i.Longitud,
+                i.Url_Maps,
+                COALESCE(i.Url_Maps, IF(i.Latitud IS NOT NULL AND i.Longitud IS NOT NULL, CONCAT('https://maps.google.com?q=', i.Latitud, ',', i.Longitud), NULL)) AS Ubicacion_Maps,
                 i.Nombre_Wifi,
                 i.Password_Wifi,
                 i.Active,
@@ -147,7 +165,9 @@ const Instalacion = {
                 inf.Nombre AS Nombre_Infraestructura,
                 pl.Nombre AS Plan,
                 pl.Velocidad_Mbps,
-                pt.Modalidad AS Modalidad_Servicio,
+                pt.Nombre_Modalidad AS Modalidad_Servicio,
+                pt.Nombre_Modalidad AS Modalidad,
+                pt.Duracion_Meses,
                 pt.Precio AS Precio_Tarifa,
                 c.Nombre_Cliente,
                 c.Telefono,
@@ -184,6 +204,9 @@ const Instalacion = {
             UsuarioId,
             ClienteId,
             LocalidadId,
+            Latitud,
+            Longitud,
+            Url_Maps,
             Ubicacion_Maps,
             Nombre_Wifi,
             Password_Wifi,
@@ -213,13 +236,20 @@ const Instalacion = {
             throw new Error('InfraestructuraId (o OLTId / TorreId) es requerido.');
         }
 
+        const coords = parseMapsCoords(Ubicacion_Maps);
+        const finalLat = Latitud !== undefined && Latitud !== null && Latitud !== '' ? Latitud : coords.lat;
+        const finalLng = Longitud !== undefined && Longitud !== null && Longitud !== '' ? Longitud : coords.lng;
+        const finalUrl = Url_Maps || (Ubicacion_Maps && Ubicacion_Maps.startsWith('http') ? Ubicacion_Maps : null);
+
         const campos = [
             'UsuarioId',
             'ClienteId',
             'TarifaId',
             'InfraestructuraId',
             'LocalidadId',
-            'Ubicacion_Maps',
+            'Latitud',
+            'Longitud',
+            'Url_Maps',
             'Nombre_Wifi',
             'Password_Wifi',
             'Uuid_local',
@@ -231,7 +261,9 @@ const Instalacion = {
             tarifaId,
             infraestructuraId,
             LocalidadId,
-            Ubicacion_Maps || null,
+            finalLat,
+            finalLng,
+            finalUrl,
             Nombre_Wifi || null,
             Password_Wifi || null,
             Uuid_local || null,
@@ -244,12 +276,24 @@ const Instalacion = {
         }
 
         const placeholders = campos.map(() => '?').join(', ');
-        const result = await db.query(
-            `INSERT INTO Instalacion (${campos.join(', ')}) VALUES (${placeholders})`,
-            params
-        );
-
-        return await Instalacion.findByPk(db, Number(result.insertId));
+        try {
+            const result = await db.query(
+                `INSERT INTO Instalacion (${campos.join(', ')}) VALUES (${placeholders})`,
+                params
+            );
+            return await Instalacion.findByPk(db, Number(result.insertId));
+        } catch (error) {
+            if (Uuid_local && (error.errno === 1062 || error.code === 'ER_DUP_ENTRY')) {
+                const dup = await db.query(
+                    'SELECT InstalacionId FROM Instalacion WHERE Uuid_local = ? LIMIT 1',
+                    [Uuid_local]
+                );
+                if (dup.length > 0) {
+                    return await Instalacion.findByPk(db, dup[0].InstalacionId);
+                }
+            }
+            throw error;
+        }
     },
 
     /**
@@ -259,16 +303,12 @@ const Instalacion = {
         const sets = [];
         const params = [];
 
-        if (data.UsuarioId !== undefined) {
-            sets.push('UsuarioId = ?');
-            params.push(data.UsuarioId);
-        }
         if (data.ClienteId !== undefined) {
             sets.push('ClienteId = ?');
             params.push(data.ClienteId);
         }
 
-        if (data.TarifaId !== undefined || data.Plan !== undefined || data.PlanId !== undefined || data.Modalidad_Servicio !== undefined || data.Modalidad !== undefined) {
+        if (data.TarifaId !== undefined || data.Plan !== undefined || data.PlanId !== undefined || data.Modalidad_Servicio !== undefined || data.Modalidad !== undefined || data.Nombre_Modalidad !== undefined) {
             const tarifaId = await resolveTarifaId(db, data);
             if (tarifaId) {
                 sets.push('TarifaId = ?');
@@ -288,10 +328,35 @@ const Instalacion = {
             sets.push('LocalidadId = ?');
             params.push(data.LocalidadId);
         }
-        if (data.Ubicacion_Maps !== undefined) {
-            sets.push('Ubicacion_Maps = ?');
-            params.push(data.Ubicacion_Maps);
+
+        if (data.Latitud !== undefined) {
+            sets.push('Latitud = ?');
+            params.push(data.Latitud);
         }
+        if (data.Longitud !== undefined) {
+            sets.push('Longitud = ?');
+            params.push(data.Longitud);
+        }
+        if (data.Url_Maps !== undefined) {
+            sets.push('Url_Maps = ?');
+            params.push(data.Url_Maps);
+        }
+        if (data.Ubicacion_Maps !== undefined && data.Latitud === undefined && data.Longitud === undefined && data.Url_Maps === undefined) {
+            const coords = parseMapsCoords(data.Ubicacion_Maps);
+            if (coords.lat !== null) {
+                sets.push('Latitud = ?');
+                params.push(coords.lat);
+            }
+            if (coords.lng !== null) {
+                sets.push('Longitud = ?');
+                params.push(coords.lng);
+            }
+            if (data.Ubicacion_Maps.startsWith('http')) {
+                sets.push('Url_Maps = ?');
+                params.push(data.Ubicacion_Maps);
+            }
+        }
+
         if (data.Nombre_Wifi !== undefined) {
             sets.push('Nombre_Wifi = ?');
             params.push(data.Nombre_Wifi);
@@ -303,10 +368,6 @@ const Instalacion = {
         if (data.Active !== undefined) {
             sets.push('Active = ?');
             params.push(data.Active ? 1 : 0);
-        }
-        if (data.Uuid_local !== undefined) {
-            sets.push('Uuid_local = ?');
-            params.push(data.Uuid_local);
         }
         if (data.Sincronizado !== undefined) {
             sets.push('Sincronizado = ?');

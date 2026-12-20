@@ -40,8 +40,12 @@ export class ListaInstalacion implements OnInit {
   ngOnInit(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Rol || usuario.Ocupacion) === 'Administrador';
+      } catch {
+        this.esAdmin = false;
+      }
     }
     this.cargarInstalaciones();
   }
@@ -99,7 +103,11 @@ export class ListaInstalacion implements OnInit {
     this.router.navigate(['/instalacion/actualizar-instalacion', instalacion.InstalacionId]);
   }
 
-  agregarUbicacion(instalacionTarget: InstalacionDetallada){
+  agregarUbicacion(instalacionTarget: InstalacionDetallada) {
+    if (Number(instalacionTarget.InstalacionId) < 0) {
+      alert('Esta instalación está pendiente de sincronizarse. Conéctate a internet para sincronizarla antes de actualizar su ubicación.');
+      return;
+    }
 
     let mensaje = 'Estas seguro que deseas capturar y guardar tu ubicación actual para esta instalación?'
 
@@ -122,9 +130,16 @@ export class ListaInstalacion implements OnInit {
 
           const nuevoLinkMaps = `https://maps.google.com?q=${lat},${lng}`;
           
-          this.instalacionService.putInstalaciones(instalacionTarget.InstalacionId,{Ubicacion_Maps:nuevoLinkMaps}).subscribe({
-            next:() => {
-              instalacionTarget.Ubicacion_Maps = nuevoLinkMaps;
+          this.instalacionService.putInstalaciones(instalacionTarget.InstalacionId, { Ubicacion_Maps: nuevoLinkMaps }).subscribe({
+            next: () => {
+              this.instalaciones.update(lista =>
+                lista.map(item =>
+                  item.InstalacionId === instalacionTarget.InstalacionId
+                    ? { ...item, Ubicacion_Maps: nuevoLinkMaps, Url_Maps: nuevoLinkMaps }
+                    : item
+                )
+              );
+              this.aplicarFiltro();
               this.ubicacionObtenida = true;
               this.cargandoUbicacion = false;
               alert('Ubicación actualizada y guardada correctamente.');

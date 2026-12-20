@@ -31,6 +31,18 @@ const Imagen_Instalacion = {
     },
 
     /**
+     * Busca una imagen por su `Uuid_local` para garantizar idempotencia antes de escribir en disco.
+     */
+    findByUuid: async (db, uuid) => {
+        if (!uuid) return null;
+        const rows = await db.query(
+            'SELECT Imagen_InstalacionId, InstalacionId, Ruta_Imagen, Uuid_local, Sincronizado FROM Imagen_Instalacion WHERE Uuid_local = ? LIMIT 1',
+            [uuid]
+        );
+        return rows[0] || null;
+    },
+
+    /**
      * Obtiene todas las fotos asociadas a una instalación en particular (`InstalacionId`).
      */
     findByInstalacion: async (db, instalacionId) => {

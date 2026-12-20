@@ -1,8 +1,10 @@
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, OnInit, inject, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { finalize } from 'rxjs';
 import { UsuarioService } from '../../services/usuario';
+import { SyncService } from '../../../pago/services/sync.service';
 
 /**
  * ============================================================================
@@ -15,17 +17,18 @@ import { UsuarioService } from '../../services/usuario';
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [FormsModule],
   templateUrl: './login.html',
   styleUrl: './login.scss',
 })
 export class Login implements OnInit {
   private authService = inject(UsuarioService);
   private router = inject(Router);
-  private cdr = inject(ChangeDetectorRef);
+  private syncService = inject(SyncService);
 
   credenciales = { Usuario: '', Password: '' };
-  mensajeError = '';
+  mensajeError = signal('');
+  loading = signal(false);
 
   mostrarPassword = false;
   isDarkMode = false;
@@ -55,14 +58,27 @@ export class Login implements OnInit {
 
   /** Envía las credenciales al backend; si son correctas redirige a `/home`, o muestra error */
   onLogin() {
-    this.authService.login(this.credenciales).subscribe({
-      next: () => {
-        this.router.navigate(['/home']);
-      },
-      error: () => {
-        this.mensajeError = 'Credenciales incorrectas. Intenta de nuevo';
-        this.cdr.markForCheck();
-      }
-    });
+    if (this.loading()) return;
+
+    this.mensajeError.set('');
+    this.loading.set(true);
+
+    this.authService.login(this.credenciales)
+      .pipe(finalize(() => this.loading.set(false)))
+      .subscribe({
+        next: () => {
+          void this.syncService.sincronizarTodo();
+          this.router.navigate(['/home']);
+        },
+        error: (err: HttpErrorResponse) => {
+          if (err.status === 0) {
+            this.mensajeError.set('No se pudo conectar con el servidor. Verifica tu conexión o configuración CORS.');
+          } else if (err.status === 401) {
+            this.mensajeError.set('Credenciales incorrectas. Intenta de nuevo.');
+          } else {
+            this.mensajeError.set('Ocurrió un error inesperado en el servidor. Intenta más tarde.');
+          }
+        }
+      });
   }
 }

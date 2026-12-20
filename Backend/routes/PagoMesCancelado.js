@@ -1,6 +1,8 @@
-var express = require('express');
-var router = express.Router();
-var pagoMesCanceladoController = require('../src/controller/pagoMesCanceladoController');
+const express = require('express');
+const router = express.Router();
+const pagoMesCanceladoController = require('../src/controller/pagoMesCanceladoController');
+const { requireRole } = require('../src/middleware/auth');
+const { validateIdParam } = require('../src/middleware/validateId');
 
 /**
  * ============================================================================
@@ -9,9 +11,9 @@ var pagoMesCanceladoController = require('../src/controller/pagoMesCanceladoCont
  * Endpoints para consultar y registrar la bitácora de auditoría cuando se da
  * de baja o cancela una mensualidad pagada.
  */
-router.get('/',pagoMesCanceladoController.getAll);
-router.get('/:id',pagoMesCanceladoController.getById);
-router.post('/',pagoMesCanceladoController.create);
-router.put('/:id',pagoMesCanceladoController.update);
+router.get('/', requireRole('Administrador', 'Mostrador', 'Instalador'), pagoMesCanceladoController.getAll);
+router.get('/:id', requireRole('Administrador', 'Mostrador', 'Instalador'), validateIdParam('id'), pagoMesCanceladoController.getById);
+router.post('/', requireRole('Administrador'), pagoMesCanceladoController.create);
+router.put('/:id', requireRole('Administrador'), validateIdParam('id'), pagoMesCanceladoController.update);
 
 module.exports = router;

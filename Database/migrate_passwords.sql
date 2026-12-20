@@ -5,4 +5,4 @@
 
 USE Travelnet;
 
-ALTER TABLE Usuario MODIFY COLUMN Password VARCHAR(100);
+ALTER TABLE Usuario MODIFY COLUMN Password VARCHAR(255);

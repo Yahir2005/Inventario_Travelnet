@@ -34,7 +34,11 @@ export class InsertarUsuario {
 
   /** Envía los datos del nuevo empleado al backend (donde su contraseña se encripta con bcrypt) */
   guardarUsuario(){
-    this.usuarioService.postCrearUsuario(this.usuario).subscribe({
+    const payload = {
+      ...this.usuario,
+      Rol: this.usuario.Ocupacion
+    };
+    this.usuarioService.postCrearUsuario(payload).subscribe({
       next: (respuesta:any) =>{
         alert('Usuario guardado exitosamente');
         

@@ -77,52 +77,57 @@
       </div>
     </div>
 
-    <!-- Fila 4: Plan y Modalidad de Servicio -->
+    <!-- Fila 4: Plan y Modalidad de Servicio (Plan_Tarifa) -->
     <div class="row mb-3">
       <div class="col-md-6">
         <label class="form-label">Plan</label>
-        <select class="form-select" name="Plan" [(ngModel)]="instalacion.Plan" required>
-          <option value="20 MEGAS">20 MEGAS</option>
-          <option value="40 MEGAS">40 MEGAS</option>
-          <option value="60 MEGAS">60 MEGAS</option>
-          <option value="80 MEGAS">80 MEGAS</option>
-          <option value="100 MEGAS">100 MEGAS</option>
+        <select class="form-select" name="Plan" [(ngModel)]="instalacion.Plan" (ngModelChange)="onPlanChange()" required>
+          @for (p of planesCatalogo; track p.Nombre) {
+            <option [value]="p.Nombre">{{ p.Nombre }} ({{ p.Velocidad_Mbps }} Mbps)</option>
+          }
         </select>
       </div>
 
       <div class="col-md-6">
-        <label class="form-label">Modalidad de Servicio</label>
-        <select class="form-select" name="Modalidad_Servicio" [(ngModel)]="instalacion.Modalidad_Servicio" required>
-          <option value="Mensual">Mensual</option>
-          <option value="Bimestral">Bimestral</option>
-          <option value="Trimestral">Trimestral</option>
-          <option value="Cuatrimestral">Cuatrimestral</option>
-          <option value="Quinquemestral">Quinquemestral</option>
-          <option value="Semestral">Semestral</option>
-          <option value="Heptamestral">Heptamestral</option>
-          <option value="Octomestral">Octomestral</option>
-          <option value="Nonamestral">Nonamestral</option>
-          <option value="Decamestral">Decamestral</option>
-          <option value="Oncemestral">Oncemestral</option>
-          <option value="Anual">Anual</option>
+        <label class="form-label">Modalidad de Servicio (Tarifa)</label>
+        <select class="form-select" name="Modalidad_Servicio" [(ngModel)]="instalacion.Modalidad_Servicio" (ngModelChange)="onModalidadChange()" required>
+          @for (m of modalidadesDisponibles; track m.Modalidad) {
+            <option [value]="m.Modalidad">
+              {{ m.Modalidad }}{{ m.Precio ? (' — $' + (m.Precio | number:'1.2-2')) : '' }}
+            </option>
+          }
         </select>
       </div>
     </div>
 
-    <!-- Fila 5: Geolocalización -->
+    <!-- Fila 5: Geolocalización (Url_Maps, Latitud y Longitud) -->
     <div class="mb-4 p-3 border rounded bg-body-tertiary">
-      <label class="form-label d-block fw-bold">Ubicación del Dispositivo (Google Maps)</label>
+      <label class="form-label d-block fw-bold">Ubicación del Dispositivo (Google Maps y Coordenadas GPS)</label>
       
       <div class="input-group mb-2">
         <span class="input-group-text">📍</span>
         <input type="url" class="form-control" name="Ubicacion_Maps" 
-               [(ngModel)]="instalacion.Ubicacion_Maps" 
+               [(ngModel)]="instalacion.Ubicacion_Maps"
+               (ngModelChange)="onUrlMapsChange()"
                placeholder="Pega el enlace de Google Maps aquí..." required>
         
         <button type="button" class="btn btn-info text-white" 
                 (click)="obtenerUbicacion()" [disabled]="cargandoUbicacion">
           {{ cargandoUbicacion ? 'Obteniendo...' : 'Capturar GPS' }}
         </button>
+      </div>
+
+      <div class="row g-2 mb-2">
+        <div class="col-md-6">
+          <label class="form-label small text-muted mb-1">Latitud</label>
+          <input type="number" step="0.00000001" class="form-control form-control-sm" name="Latitud"
+                 [(ngModel)]="instalacion.Latitud" placeholder="Ej. 18.68120400">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small text-muted mb-1">Longitud</label>
+          <input type="number" step="0.00000001" class="form-control form-control-sm" name="Longitud"
+                 [(ngModel)]="instalacion.Longitud" placeholder="Ej. -97.65432100">
+        </div>
       </div>
       
       <div class="form-text text-muted mb-2">
@@ -132,7 +137,7 @@
       @if (instalacion.Ubicacion_Maps) {
         <div class="alert alert-success mt-2 p-2">
           Ubicación lista para guardar: <br>
-          <a [href]="instalacion.Ubicacion_Maps" target="_blank" class="small text-break">
+          <a [href]="instalacion.Ubicacion_Maps" target="_blank" rel="noopener noreferrer" class="small text-break">
             {{ instalacion.Ubicacion_Maps }}
           </a>
         </div>

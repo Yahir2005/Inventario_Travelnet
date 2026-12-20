@@ -35,7 +35,7 @@
                         <td>{{ instalacion.Nombre_Cliente || 'Sin cliente' }}</td>
                         <td>
                             @if (instalacion.Ubicacion_Maps) {
-                                <a [href]="instalacion.Ubicacion_Maps" target="_blank" class="text-decoration-none fw-bold">Enlace</a>
+                                <a [href]="instalacion.Ubicacion_Maps" target="_blank" rel="noopener noreferrer" class="text-decoration-none fw-bold">Enlace</a>
                             } @else {
                                 <span class="text-muted">Sin enlace</span>
                             }
@@ -51,7 +51,7 @@
                         </td>
                         <td>
                             @if (instalacion.Ultima_Imagen) {
-                                <a [href]="obtenerUrlImagen(instalacion.Ultima_Imagen)" target="_blank"
+                                <a [href]="obtenerUrlImagen(instalacion.Ultima_Imagen)" target="_blank" rel="noopener noreferrer"
                                     title="Ver imagen en grande">
                                     <img [src]="obtenerUrlImagen(instalacion.Ultima_Imagen)" alt="Evidencia"
                                         class="img-thumbnail" style="width: 80px; height: 60px; object-fit: cover;">

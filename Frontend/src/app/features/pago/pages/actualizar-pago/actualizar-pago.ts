@@ -1,7 +1,9 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { filter, map, switchMap, tap } from 'rxjs';
 import { PagoService } from '../../services/pago';
 
 /**
@@ -22,6 +24,7 @@ export class ActualizarPago implements OnInit {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private pagoService = inject(PagoService);
+  private destroyRef = inject(DestroyRef);
 
   pagoId: number | null = null;
   
@@ -29,40 +32,45 @@ export class ActualizarPago implements OnInit {
   guardando = signal(false);
 
   tiposPago = ['Efectivo', 'Transferencia', 'Cheque', 'Trueque', 'Paypal', 'MercadoPago', 'Pagaré'];
-  estadosLista = ['Completado', 'Incompleto', 'Pendiente'];
+  estadosLista = ['Completado', 'Pendiente', 'Cancelado'];
 
   form = {
     InstalacionId: null as number | null,
     UsuarioId: null as number | null,
     Tipo_Pago: 'Efectivo' as string,
     Numero_cuenta: '',
+    Referencia_Externa: '',
     Descuento: 0 as number | null,
     Monto: null as number | null,
     Estado_Pago: 'Completado' as string
   };
 
-  /** Al iniciar, lee el ID del pago desde la URL (`/pago/actualizar-pago/:id`) */
-  ngOnInit(): void {
-    this.route.paramMap.subscribe(params => {
-      const id = params.get('id');
-      if (id) {
-        this.pagoId = Number(id);
-        this.cargarPago(this.pagoId);
-      } else {
-        this.cargando.set(false);
-      }
-    });
+  requiereCuenta(tipo: string): boolean {
+    return ['Transferencia', 'Cheque', 'Paypal', 'MercadoPago'].includes(tipo);
   }
 
-  /** Consulta los datos actuales del pago en el servidor y rellena el formulario */
-  cargarPago(id: number) {
-    this.pagoService.getPago(id).subscribe({
+  /** Al iniciar, lee el ID del pago desde la URL (`/pago/actualizar-pago/:id`) */
+  ngOnInit(): void {
+    this.route.paramMap.pipe(
+      map(params => Number(params.get('id'))),
+      tap(id => {
+        if (!Number.isInteger(id) || id <= 0) {
+          this.cargando.set(false);
+        } else {
+          this.pagoId = id;
+        }
+      }),
+      filter(id => Number.isInteger(id) && id > 0),
+      switchMap(id => this.pagoService.getPago(id)),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe({
       next: (data) => {
         this.form = {
           InstalacionId: data.InstalacionId ?? null,
           UsuarioId: data.UsuarioId ?? null,
-          Tipo_Pago: data.Tipo_Pago || 'Efectivo',
-          Numero_cuenta: data.Numero_cuenta || '',
+          Tipo_Pago: data.Tipo_Pago || data.Metodo_Pago || 'Efectivo',
+          Numero_cuenta: data.Numero_cuenta || data.Numero_Cuenta || '',
+          Referencia_Externa: data.Referencia_Externa || '',
           Descuento: data.Descuento !== null && data.Descuento !== undefined ? Number(data.Descuento) : 0,
           Monto: data.Monto !== null && data.Monto !== undefined ? Number(data.Monto) : null,
           Estado_Pago: data.Estado_Pago || 'Completado'
@@ -92,8 +100,8 @@ export class ActualizarPago implements OnInit {
       return;
     }
 
-    if (this.form.Tipo_Pago !== 'Efectivo' && !this.form.Numero_cuenta.trim()) {
-      alert('Para pagos que no son en efectivo debes capturar el número de cuenta o referencia.');
+    if (this.requiereCuenta(this.form.Tipo_Pago) && !this.form.Numero_cuenta.trim()) {
+      alert('Para este método de pago debes capturar el número de cuenta.');
       return;
     }
 
@@ -104,6 +112,7 @@ export class ActualizarPago implements OnInit {
       UsuarioId: this.form.UsuarioId,
       Tipo_Pago: this.form.Tipo_Pago,
       Numero_cuenta: this.form.Numero_cuenta.trim(),
+      Referencia_Externa: this.form.Referencia_Externa.trim() || null,
       Descuento: this.form.Descuento || 0,
       Estado_Pago: this.form.Estado_Pago,
       Monto: Number(this.form.Monto)

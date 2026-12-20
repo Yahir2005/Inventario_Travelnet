@@ -6,7 +6,10 @@ export interface Pago {
     Metodo_Pago?: 'Efectivo' | 'Transferencia' | 'Cheque' | 'Trueque' | 'Paypal' | 'MercadoPago' | 'Pagaré';
     Fecha_Pago: string;
     Tipo_Pago: 'Efectivo' | 'Transferencia' | 'Cheque' | 'Trueque' | 'Paypal' | 'MercadoPago' | 'Pagaré';
+    Numero_Cuenta?: string;
     Numero_cuenta: string;
+    Monto_Recibido?: number;
+    Saldo_Aplicado?: number;
     Referencia_Externa?: string;
     Direccion_IP?: string;
     Descuento: number | null;
@@ -14,5 +17,6 @@ export interface Pago {
     Monto: number;
     Uuid_local: string;
     Sincronizado: string;
+    Ultima_Modificacion?: string;
     Ultima_modificacion: string;
 }

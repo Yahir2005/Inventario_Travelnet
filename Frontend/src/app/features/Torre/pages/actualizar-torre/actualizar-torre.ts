@@ -29,10 +29,14 @@ export class ActualizarTorre implements OnInit {
   errorCarga = signal<string | null>(null);
 
   torreId = 0;
+  cargandoGps = false;
 
   form = {
     Nombre: '',
-    Ubicacion: ''
+    Ubicacion: '',
+    Latitud: null as number | null,
+    Longitud: null as number | null,
+    Active: true
   };
 
   /** Verifica permisos de Administrador y carga los datos actuales de la torre */
@@ -40,7 +44,7 @@ export class ActualizarTorre implements OnInit {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
       const usuario = JSON.parse(usuarioString);
-      this.esAdmin = usuario.Ocupacion === 'Administrador';
+      this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
     }
 
     if (!this.esAdmin) {
@@ -60,6 +64,9 @@ export class ActualizarTorre implements OnInit {
       next: (torre) => {
         this.form.Nombre = torre.Nombre ?? '';
         this.form.Ubicacion = torre.Ubicacion ?? '';
+        this.form.Latitud = torre.Latitud !== undefined && torre.Latitud !== null ? Number(torre.Latitud) : null;
+        this.form.Longitud = torre.Longitud !== undefined && torre.Longitud !== null ? Number(torre.Longitud) : null;
+        this.form.Active = torre.Active !== undefined ? Boolean(torre.Active) : true;
         this.loading.set(false);
       },
       error: (err) => {
@@ -68,6 +75,25 @@ export class ActualizarTorre implements OnInit {
         this.loading.set(false);
       }
     });
+  }
+
+  capturarGps() {
+    if (!navigator.geolocation) {
+      alert('La geolocalización no es soportada por este navegador.');
+      return;
+    }
+    this.cargandoGps = true;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.form.Latitud = Number(pos.coords.latitude.toFixed(8));
+        this.form.Longitud = Number(pos.coords.longitude.toFixed(8));
+        this.cargandoGps = false;
+      },
+      () => {
+        alert('No se pudo obtener la ubicación GPS.');
+        this.cargandoGps = false;
+      }
+    );
   }
 
   /** Valida el formulario y envía la actualización al backend */
@@ -84,7 +110,10 @@ export class ActualizarTorre implements OnInit {
     this.guardando.set(true);
     this.torreService.actualizarTorre(this.torreId, {
       Nombre: this.form.Nombre.trim(),
-      Ubicacion: this.form.Ubicacion.trim()
+      Ubicacion: this.form.Ubicacion.trim(),
+      Latitud: this.form.Latitud,
+      Longitud: this.form.Longitud,
+      Active: this.form.Active
     }).subscribe({
       next: () => {
         this.guardando.set(false);

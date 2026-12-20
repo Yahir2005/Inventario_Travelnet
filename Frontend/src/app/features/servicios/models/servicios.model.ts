@@ -1,10 +1,17 @@
-export interface Servicios{
-    ServicioId: number;
-    InstalacionId: number;
+export interface Servicio {
+    ServicioId?: number;
     UsuarioId: number;
-    Tipo_Servicio: 'Mantenimiento' | 'Migracion' | 'Otro';
-    Detalle_Otro: string;
+    ReporteId: number;
+    Observaciones?: string | null;
     Estado: 'Realizado' | 'Pospuesto';
-    Fecha_Levantamiento: string;
-    Fecha_Finalizado: string;
+    Pago?: number | null;
+    Fecha_Finalizado?: string;
+    Uuid_local?: string | null;
+    Sincronizado?: number | boolean;
+    Nombre_Tecnico?: string;
+    Tipo_Servicio?: 'Mantenimiento' | 'Migracion' | 'Soporte';
+    Reporte_Detalles?: string;
+    InstalacionId?: number;
 }
+
+export type Servicios = Servicio;

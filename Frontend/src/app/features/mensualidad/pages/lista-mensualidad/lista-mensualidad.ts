@@ -41,9 +41,19 @@ export class ListaMensualidad implements OnInit, OnChanges {
 
   mostrarModalCancelar = false;
   mensualidadACancelar: Mensualidad | null = null;
+  motivoSeleccionado = 'Error de captura';
   motivoCancelar = '';
 
-  esAdmin: boolean =false;
+  readonly motivosCatalogo = [
+    'Error de captura',
+    'Solicitud del cliente',
+    'Pago duplicado',
+    'Transferencia o cheque rechazado',
+    'Otro'
+  ];
+
+  esAdmin: boolean = false;
+  private ultimoInstalacionIdCargado: number | null = null;
 
   mesesNombre = [
     '', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
@@ -52,14 +62,14 @@ export class ListaMensualidad implements OnInit, OnChanges {
 
   ngOnInit(): void {
     this.verificarPermisos();
-    if (this.instalacionId) {
+    if (this.instalacionId && this.ultimoInstalacionIdCargado !== this.instalacionId) {
       this.cargarMensualidades();
     }
   }
 
   /** Se ejecuta automáticamente cada vez que el usuario selecciona otra instalación en la tabla de Pagos */
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['instalacionId'] && this.instalacionId) {
+    if (changes['instalacionId'] && this.instalacionId && this.ultimoInstalacionIdCargado !== this.instalacionId) {
       this.cargarMensualidades();
     }
   }
@@ -67,14 +77,19 @@ export class ListaMensualidad implements OnInit, OnChanges {
   verificarPermisos(): void {
     const usuarioString = localStorage.getItem('usuario');
     if (usuarioString) {
-      const usuario = JSON.parse(usuarioString);
-      this.esAdmin = (usuario.Ocupacion === 'Administrador');
+      try {
+        const usuario = JSON.parse(usuarioString);
+        this.esAdmin = (usuario.Ocupacion === 'Administrador' || usuario.Rol === 'Administrador');
+      } catch {
+        this.esAdmin = false;
+      }
     }
   }
 
   /** Consulta las mensualidades de la instalación seleccionada */
   cargarMensualidades(): void {
     if (!this.instalacionId) return;
+    this.ultimoInstalacionIdCargado = this.instalacionId;
     this.loading.set(true);
     this.mensualidadService.getMensualidadesPorInstalacion(this.instalacionId).subscribe({
       next: (data) => {
@@ -98,6 +113,7 @@ export class ListaMensualidad implements OnInit, OnChanges {
 
   abrirModalCancelar(mensualidad: Mensualidad): void {
     this.mensualidadACancelar = mensualidad;
+    this.motivoSeleccionado = 'Error de captura';
     this.motivoCancelar = '';
     this.mostrarModalCancelar = true;
   }
@@ -108,25 +124,38 @@ export class ListaMensualidad implements OnInit, OnChanges {
     this.motivoCancelar = '';
   }
 
-  /** Envía la solicitud de cancelación de mensualidad junto con el motivo obligatorio */
+  /** Envía la solicitud de cancelación de mensualidad junto con el motivo del catálogo Motivo_Cancelacion */
   confirmarCancelacion(): void {
     if (!this.mensualidadACancelar) return;
 
-    if (!this.motivoCancelar.trim()) {
-      alert('Debes ingresar el motivo de la baja del pago.');
+    if (!this.motivoSeleccionado) {
+      alert('Selecciona un motivo de cancelación.');
+      return;
+    }
+
+    if (this.motivoSeleccionado === 'Otro' && !this.motivoCancelar.trim()) {
+      alert('Debes especificar el detalle en observaciones cuando el motivo es "Otro".');
       return;
     }
 
     this.guardando.set(true);
+    let usuarioActual: any = null;
     const usuarioString = localStorage.getItem('usuario');
-    const usuarioActual = usuarioString ? JSON.parse(usuarioString) : null;
+    if (usuarioString) {
+      try {
+        usuarioActual = JSON.parse(usuarioString);
+      } catch {
+        usuarioActual = null;
+      }
+    }
+    const observacionesFinal = this.motivoCancelar.trim() || this.motivoSeleccionado;
 
     this.mensualidadService.cancelarMensualidad({
       MensualidadId: this.mensualidadACancelar.MensualidadId,
       PagoId: this.mensualidadACancelar.PagoId ?? null,
       UsuarioId: usuarioActual?.UsuarioId ?? null,
-      Motivo: this.motivoCancelar.trim(),
-      Observaciones: this.motivoCancelar.trim()
+      Motivo: this.motivoSeleccionado,
+      Observaciones: observacionesFinal
     }).subscribe({
       next: () => {
         this.guardando.set(false);
